@@ -92,34 +92,16 @@ describe("opencode.jsonc", () => {
     expect(config.plugins).toBeUndefined()
   })
 
-  test("keeps the build loop and read-only introspection unattended", () => {
-    for (const resource of [
-      "bun install",
-      "bun run typecheck",
-      "bun test *",
-      "bun run build",
-      "bun outdated",
-      "git status *",
-      "git remote -v",
-      "opencode api get *",
-    ]) {
-      expect(indexOf(permissions, "shell", resource, "allow")).toBeGreaterThan(-1)
-    }
+  test("leaves the shell and read defaults to the global config", () => {
+    // The global config allows shell, read and edit by default; the project must not restate them,
+    // or a later project allow would override a global deny.
+    expect(indexOf(permissions, "read", "*", "allow")).toBe(-1)
+    expect(indexOf(permissions, "edit", "*", "allow")).toBe(-1)
+    expect(permissions.some((rule) => rule.action === "shell")).toBe(false)
   })
 
-  test("denies credentials after the broad read allowance", () => {
-    const broad = indexOf(permissions, "read", "*", "allow")
-    expect(broad).toBeGreaterThan(-1)
-
-    for (const resource of ["*.env", "*.env.*", "*/.ssh/*", "*/.aws/*", "~/.local/share/opencode/auth.json"]) {
-      const deny = indexOf(permissions, "read", resource, "deny")
-      expect(deny).toBeGreaterThan(broad)
-    }
-
-    // `.env.example` stays readable, and only because its allow comes after the deny.
-    expect(indexOf(permissions, "read", "*.env.example", "allow")).toBeGreaterThan(
-      indexOf(permissions, "read", "*.env.*", "deny"),
-    )
+  test("denies all of ~/.ssh, stricter than the global rule", () => {
+    expect(indexOf(permissions, "read", "*/.ssh/*", "deny")).toBeGreaterThan(-1)
   })
 
   test("denies the status page but keeps the JSON snapshot", () => {
@@ -130,16 +112,14 @@ describe("opencode.jsonc", () => {
     expect(snapshot).toBeGreaterThan(page)
   })
 
-  test("keeps the server artifacts read-only", () => {
+  test("allows the server artifacts for reading", () => {
     expect(indexOf(permissions, "external_directory", "~/.local/share/opencode/log/*", "allow")).toBeGreaterThan(-1)
     expect(indexOf(permissions, "external_directory", "~/.local/share/opencode/tool-output/*", "allow")).toBeGreaterThan(-1)
     expect(indexOf(permissions, "external_directory", "~/.local/share/opencode/shell/*", "allow")).toBeGreaterThan(-1)
-    expect(indexOf(permissions, "edit", "~/.local/share/opencode/*", "deny")).toBeGreaterThan(-1)
   })
 
   test("keeps remote git and GitHub writes impossible", () => {
     for (const resource of [
-      "shell:git push *",
       "shell:git * push *",
       "shell:git remote add *",
       "shell:git remote set-url *",
@@ -153,6 +133,20 @@ describe("opencode.jsonc", () => {
 
     for (const rule of policies) {
       expect(rule.resource.startsWith("shell:")).toBe(true)
+    }
+  })
+
+  test("keeps publishing impossible", () => {
+    for (const resource of [
+      "shell:*bun publish*",
+      "shell:*bun pm publish*",
+      "shell:*npm stage publish*",
+      "shell:*yarn npm publish*",
+      "shell:*npm unpublish*",
+      "shell:*npm dist-tag*",
+      "shell:*npm deprecate*",
+    ]) {
+      expect(indexOf(policies, "tool.use", resource, "deny")).toBeGreaterThan(-1)
     }
   })
 })

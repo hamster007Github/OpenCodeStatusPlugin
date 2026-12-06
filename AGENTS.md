@@ -127,25 +127,34 @@ These describe what the plugin is; a change that breaks one is not a feature.
 
 ## Agent permissions
 
-Least privilege, and nothing that the global configuration denies is re-enabled.
+The global `~/.config/opencode/opencode.jsonc` and `~/.config/opencode/AGENTS.md` are the
+baseline. Read, edit and shell are allowed there except the explicit denies; this project only adds
+restrictions on top of them.
 
-- Allowed: `read`, `glob`, `grep`, `webfetch`, `websearch`, and `edit` for the project's own files.
-- `shell` allows the project loop — `bun install`, `bun run typecheck`, `bun test`, `bun run build`,
-  `bun run dev`, `bun outdated` — read-only git inspection including `git remote -v`, and read-only
-  server introspection (`opencode api get`, the plugin's own RPC). Installing a toolchain, adding a
-  dependency, publishing, restarting the service and loading the plugin still ask.
-- Denied: reads of `*.env*`, `~/.ssh`, `~/.aws`, GitHub CLI credentials and the OpenCode
-  `auth.json`; the status page's HTML (`https://status.opencode.ai`), while `/api/status` stays
-  fetchable.
-- The server's own artifacts are readable for debugging: `~/.local/share/opencode/log`,
-  `tool-output` and `shell`. They are not editable.
+- **Project restrictions:** reads under `~/.ssh` are denied (stricter than the global
+  `id_*`/`*.pem` rule); the status page's HTML is denied while
+  `https://status.opencode.ai/api/status` stays fetchable; external paths ask, except the server's
+  `log`, `tool-output` and `shell` directories; `git * push *` and every `gh` write are policies.
+- **Secret walls:** reads and edits of `*.env*`, `~/.ssh` key material, `~/.aws`, GitHub CLI
+  credentials, the OpenCode `auth.json`, Docker config and `/mnt` are denied; host, NAS and restic
+  secrets are denied by shell policy. `.env.example` stays readable. Shell access to key material
+  is not gated by the current rules; the global AGENTS rules forbid it regardless.
 - **Remote git is denied as a policy, not a permission.** No push, no remote change, no `gh` action
   that writes to GitHub (repo, PR, release, workflow, issue, label, secret, variable, ruleset, gist,
   api). A policy denial survives "Allow always" and any later rule.
-- `external_directory` asks, so a write outside this folder needs an approval. An approval is
+- **The build loop is not restated here.** `bun install`, `bun run typecheck`, `bun test`,
+  `bun run build`, `bun run dev`, `bun outdated`, read-only git inspection and read-only server
+  introspection run under the global default allow.
+- **Ask first, even without a rule:** adding a dependency, installing a toolchain, restarting the
+  service, and loading or updating a plugin. The configuration does not gate these; the rule is on
+  the agent.
+- **Commits ask; publishing is denied.** `git commit` is an ask rule; npm/bun/pnpm/yarn/cargo
+  publishing and `twine upload` are denied.
+- **The server's own artifacts are readable, not editable:** `~/.local/share/opencode/log`,
+  `tool-output` and `shell`. Use `read`/`grep` rather than shell, which is denied for that tree.
+- **`external_directory` asks,** so access outside this folder needs an approval. An approval is
   durable, so the guarantee is a prompt, not a wall; it is never permission to edit outside the
-  project. `glob` and `grep` are not gated by that rule, so they stay inside this folder by
-  instruction.
+  project.
 - **Changing its own rules is the user's call.** The agent may rewrite `AGENTS.md`,
   `opencode.jsonc`, its own prompt or the source only when the user asks for it, and never to
   loosen a permission or a rule.
