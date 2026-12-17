@@ -1,12 +1,13 @@
 import { reasonWord, scopeLabel, serviceLabel, stateWord } from "../copy"
 import { formatAge } from "../status/format"
-import { mergeLights } from "../status/lights"
+import { LIGHT_KEYS, mergeLights } from "../status/lights"
 import { statusMark, toneOf } from "../status/marks"
 import { effectiveScope, resolveOptions } from "../status/options"
 import { parseView } from "../status/parse"
 import { renderPanel } from "./panel"
+import { renderSettings } from "./settings"
 import { isStale, scopeStatus } from "../status/select"
-import type { PrefsValue, StatusView } from "../status/types"
+import type { LightKey, PrefsValue, StatusView } from "../status/types"
 
 /**
  * The window half for the Psychoscript desktop (OpenCode 2.6 and later).
@@ -44,6 +45,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
   let view: StatusView | undefined
   let pill: { Refresh(): void } | undefined
   let panel: { Refresh(): void } | undefined
+  let settings: { Refresh(): void } | undefined
   let busy = false
 
   const unreachable = (reason: string): StatusView => ({
@@ -86,6 +88,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
     busy = false
     pill?.Refresh()
     panel?.Refresh()
+    settings?.Refresh()
   }
 
   Console.Log(`provider-status window half set up, contract ${ctx.contract}, options ${JSON.stringify(ctx.options)}`)
@@ -106,6 +109,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
   prefs.Changed.Connect(() => {
     pill?.Refresh()
     panel?.Refresh()
+    settings?.Refresh()
   })
 
   pill = ctx.AddComposerPill({
@@ -136,6 +140,40 @@ __out.half = plugin.defineWindow((ctx: any) => {
         scope: effectiveScope(options, overrides),
         options,
         prefs: overrides,
+      })
+    },
+  })
+
+  // One editor per light, created once: a field keeps its text between renders. It starts with the
+  // user's own override, never with the default, so an untouched field stays empty.
+  const editors = Object.fromEntries(
+    LIGHT_KEYS.map((key) => [key, ctx.CreateEditor(((prefs.Get() ?? {}) as PrefsValue).lights?.[key] ?? "")]),
+  ) as Record<LightKey, { Text(): string }>
+
+  const savePrefs = (patch: PrefsValue) => prefs.Set({ ...((prefs.Get() ?? {}) as PrefsValue), ...patch })
+
+  settings = ctx.AddSettingsPage({
+    id: "status",
+    title: t("settings.title"),
+    description: t("settings.description"),
+    icon: "status",
+    render: () => {
+      const options = resolveOptions(ctx.options)
+      return renderSettings({
+        ui,
+        t,
+        now: () => Date.now(),
+        view,
+        options,
+        prefs: (prefs.Get() ?? {}) as PrefsValue,
+        busy,
+        editors,
+        setPrefs: savePrefs,
+        setLight: (key, value) => {
+          const current = ((prefs.Get() ?? {}) as PrefsValue).lights ?? {}
+          savePrefs({ lights: { ...current, [key]: value } as PrefsValue["lights"] })
+        },
+        refresh: () => void call("refresh"),
       })
     },
   })

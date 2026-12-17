@@ -58,6 +58,12 @@ function healthy(at: number) {
 interface Node {
   kind: string
   content?: string | number
+  id?: string
+  checked?: boolean
+  change?: (event: { checked: boolean }) => void
+  options?: Array<{ value: string; label: string }>
+  pick?: (event: { value: string }) => void
+  submit?: (event: { text: string }) => void
   press?: () => void
   children?: Array<Node | null | undefined>
 }
@@ -70,6 +76,26 @@ const fakeUi = {
   button: (props: { text?: string; onPress?: () => void }): Node => ({ kind: "button", content: props.text, press: props.onPress }),
   divider: (): Node => ({ kind: "divider" }),
   spacer: (): Node => ({ kind: "spacer" }),
+  switch: (props: { label?: string; checked: boolean; onChange?: (event: { checked: boolean }) => void }): Node => ({
+    kind: "switch",
+    content: props.label,
+    checked: props.checked,
+    change: props.onChange as Node["change"],
+  }),
+  select: (props: { value?: string; options: Array<{ value: string; label: string }>; onChange?: (event: { value: string }) => void }): Node => ({
+    kind: "select",
+    content: props.value,
+    options: props.options,
+    pick: props.onChange,
+  }),
+  field: (props: { editor: unknown; onSubmit?: (event: { text: string }) => void }): Node => ({ kind: "field", submit: props.onSubmit }),
+  settingsRow: (props: { id: string; title: string }, control?: Node): Node => ({
+    kind: "settingsRow",
+    id: props.id,
+    content: props.title,
+    children: [control],
+  }),
+  settingsList: (_props: unknown, rows: Node[]): Node => ({ kind: "settingsList", children: rows }),
 }
 
 interface PanelSpec {
@@ -103,6 +129,8 @@ async function mount(reply: unknown) {
   const listeners: Array<(event: { type: string }) => void> = []
   const pills: Pill[] = []
   const panels: PanelSpec[] = []
+  const pages: PanelSpec[] = []
+  let stored: Record<string, unknown> = {}
   const opened: string[] = []
   const logs: string[] = []
   let refreshed = 0
@@ -119,7 +147,13 @@ async function mount(reply: unknown) {
       },
       Connected: { Connect: () => undefined },
     },
-    Store: { Value: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }) },
+    Store: {
+      Value: () => ({
+        Get: () => stored,
+        Set: (value: Record<string, unknown>) => void (stored = value),
+        Changed: { Connect: () => undefined },
+      }),
+    },
     I18n: { T: (key: string) => english[key] ?? key },
     System: { OpenExternal: () => undefined },
     Layout: { OpenPanel: (id: string) => void opened.push(id) },
@@ -142,6 +176,11 @@ async function mount(reply: unknown) {
       panels.push(spec)
       return { Refresh: () => undefined }
     },
+    AddSettingsPage: (spec: PanelSpec) => {
+      pages.push(spec)
+      return { Refresh: () => undefined }
+    },
+    CreateEditor: (initial?: string) => ({ Text: () => initial ?? "" }),
   }
 
   const module: { exports: { setup?: (ctx: unknown) => void } } = { exports: {} }
@@ -156,7 +195,7 @@ async function mount(reply: unknown) {
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { rpc, events, listeners, pills, panels, opened, logs, refreshed: () => refreshed }
+  return { rpc, events, listeners, pills, panels, pages, saved: () => stored, opened, logs, refreshed: () => refreshed }
 }
 
 describe("the window bundle", () => {
@@ -182,6 +221,48 @@ describe("the window bundle", () => {
       open!.press!()
       expect(opened).toEqual(["status"])
     }
+  })
+
+  test("the settings page writes overrides, never a copy of the options", async () => {
+    const { pages, saved } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const draw = () => pages[0]!.render({}, {} as never)
+    const find = (kind: string, label: string) => {
+      const walk = (node: Node | null | undefined): Node[] =>
+        node ? [...(node.kind === kind && node.content === label ? [node] : []), ...(node.children ?? []).flatMap(walk)] : []
+      return walk(draw())[0]
+    }
+
+    expect(pages.map((page) => page.id)).toEqual(["status"])
+    expect(saved()).toEqual({})
+
+    // Switching one display option stores that option only.
+    const speed = find("switch", english["settings.speed"]!)!
+    expect(speed.checked).toBe(true)
+    speed.change!({ checked: false })
+    expect(saved()).toEqual({ showSpeed: false })
+    expect(find("switch", english["settings.speed"]!)!.checked).toBe(false)
+
+    // The notification level is a closed set: an unknown value is ignored.
+    const select = (() => {
+      const walk = (node: Node | null | undefined): Node[] =>
+        node ? [...(node.kind === "select" ? [node] : []), ...(node.children ?? []).flatMap(walk)] : []
+      return walk(draw())[0]!
+    })()
+    select.pick!({ value: "everything" })
+    expect(saved()).toEqual({ showSpeed: false })
+    select.pick!({ value: "outage" })
+    expect(saved()).toEqual({ showSpeed: false, notify: "outage" })
+  })
+
+  test("the settings page keeps at least one service watched", async () => {
+    const { pages, saved } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const walk = (node: Node | null | undefined): Node[] =>
+      node ? [...(node.kind === "switch" ? [node] : []), ...(node.children ?? []).flatMap(walk)] : []
+    const go = walk(pages[0]!.render({}, {} as never)).find((node) => node.content === "Go")!
+
+    // `go` is the only watched service by default; switching it off must change nothing.
+    go.change!({ checked: false })
+    expect(saved()).toEqual({})
   })
 
   test("draws a panel with the service, the age of the check and the actions", async () => {
