@@ -27,9 +27,11 @@ names.
    the timer. The cache stays independent of the watched scope, because the settings store can change
    the scope without reloading the server; the shared selector applies it, including for the event.
 2. **RPC contract** (`src/rpc.ts`) — the only shape both sides share.
-3. **GUI** (`src/gui.tsx`, the `./gui-experimental` entry) — the composer pill, the side panel, the
-   settings page and the `provider-status.open` command. The window renders the cache; it never
-   fetches the status endpoint itself.
+3. **Window half** (`src/psy/`, manifest `gui/plugin.toml`, built to `dist/gui/`, the
+   `./gui-experimental` entry) — a Psychoscript plugin for OpenCode Desktop 2.6 and later: the
+   composer pill, the side panel, the settings page, the `provider-status.open` command and the
+   opt-in notifications. The window renders the cache it reads over RPC; it never fetches the status
+   endpoint itself.
 4. **Status domain** (`src/status/`) — types, fetch, normalisation, selectors. The rule that unknown
    is never operational lives here.
 5. **Live API contract check** (`scripts/api-contract.ts`, not shipped) — a separate scheduled tool
@@ -77,20 +79,28 @@ never `operational`.
 
 ## How the plugin loads
 
-- The GUI is loaded from the plugin's server part; a plugin whose server part fails to load has no
-  GUI.
-- The desktop app reads plugins only from `opencode.json(c)`, and a plugin's GUI reaches every
-  window only when it is configured in the global config. The TUI loads the TUI parts of the plugins
-  its server loads; a package with only a TUI part goes in `cli.json`, which this package does not
-  need because it has a server part.
-- `./gui-experimental` must be one prebuilt CommonJS file, built with the `gui()` preset from
-  `@opencode/plugin/gui/vite`.
-- The GUI id is the server part's `id`, and it prefixes commands, panel keys and stored keys. Ids in
-  the `opencode` namespace and the app's own plugin ids are reserved. The TUI part declares its own
-  id (`provider-status-tui`) and namespaces its commands the same way.
-- Window `setup` runs per window and is synchronous; `main` runs once per app and may be async.
-- The status endpoint has no CORS header, so only the server part (Node) or `main` (Electron) may
-  fetch it. A window reads the server's cache over RPC.
+- From OpenCode Desktop 2.6 a window plugin is a Psychoscript plugin: a `plugin.toml` manifest plus
+  plain JavaScript. The 2.2 GUI API (Solid, `@opencode/plugin/gui`, a CommonJS bundle) is gone, and
+  a package that only ships it loads nothing in the window.
+- The desktop app reads plugins only from `opencode.json(c)`, and a plugin's window half reaches
+  every window only when it is configured in the global config. The TUI loads the TUI parts of the
+  plugins its server loads; a package with only a TUI part goes in `cli.json`, which this package
+  does not need because it has a server part. A TUI part must be enabled in the Plugins dialog of
+  the CLI before its footer and command appear.
+- `./gui-experimental` is `dist/gui/plugin.toml` with `init.js` and `locales/` beside it, built by
+  `scripts/build-gui.ts`. `init.js` is one plain script: the status domain is bundled in, the
+  modules the app provides (`@opencode/plugin`, `@opencode/ui`) stay `require` calls.
+- The manifest id is `provider-status`, the server part's `id`, and it prefixes commands, panel keys
+  and stored keys. Ids in the `opencode` namespace and the app's own plugin ids are reserved. The
+  TUI part declares its own id (`provider-status-tui`) and namespaces its commands the same way.
+- The window half is default-deny. It declares `server-write`, which the app requires for
+  `Server.RpcAsync`, and nothing else. A new capability needs a reason a user can read, and
+  appears in the README's permission section and the CHANGELOG in the same change.
+- Window `setup` runs per window and is synchronous. The app's own server holds the cache, so the
+  window targets `server: "local"` for its RPC calls and events, whatever server the window is
+  connected to.
+- The status endpoint has no CORS header, so only the server part (Node) may fetch it. A window
+  reads the server's cache over RPC.
 
 ## Product invariants
 
@@ -100,7 +110,8 @@ These describe what the plugin is; a change that breaks one is not a feature.
   missing field is handled, not worked around by reading the page.
 - **No credentials.** The plugin never asks for an API key, a session token or a Console login.
 - **One poller per server.** The server part fetches and caches; windows render. No timer in a
-  window, no status fetch from a window.
+  window that fetches or polls, and no status fetch from a window. The one window timer only
+  redraws the ages on screen (every 5 s, no request).
 - **Never claim health the data does not support.** Unknown, stale and failed lookups are shown as
   unknown or stale, never as operational.
 - **The pill stays compact.** One line, readable without a tooltip. Detail belongs in the panel.
@@ -112,9 +123,10 @@ These describe what the plugin is; a change that breaks one is not a feature.
 
 - **Published behaviour is documented.** A new option or surface updates, in the same change, the
   README tables, the settings page, the relevant file under `docs/` and this file.
-- **The GUI API is experimental.** Pin `@opencode/plugin` to the version the plugin was built
-  against, say so in the README, keep the plugin usable when a contribution cannot render, and do
-  not bundle modules the app provides.
+- **The window contract is experimental.** Pin `@opencode/plugin` to the version the plugin was
+  built against, say so in the README, keep the plugin usable when a contribution cannot render, and
+  do not bundle modules the app provides. A layout can only be judged in the app, so a change to
+  what the window draws is verified there, not only by `test/gui.test.ts`.
 - **Dependencies move deliberately.** `bun.lock` is committed; bump `@opencode/plugin` as its own
   change, with a CHANGELOG note.
 - **Versioning is semver with a CHANGELOG entry.** Release steps live in
@@ -159,15 +171,17 @@ Least privilege, and nothing that the global configuration denies is re-enabled.
 
 ## Verification checklist
 
-- `bun run typecheck` and `bun run build` pass, and the build emits one CommonJS file at
-  `dist/gui-experimental.cjs`.
+- `bun run typecheck` and `bun run build` pass, and the build emits `dist/gui/plugin.toml`,
+  `dist/gui/init.js` and `dist/gui/locales/`.
 - `bun test` passes; the domain tests need no network.
 - `bun run check:api` against the live endpoint is green or inconclusive; a contract failure means
   the feed changed, and [`docs/status-feed.md`](docs/status-feed.md), the parser or the contract needs
   attention. It is not part of pull request CI, so an outage or a network problem never blocks a
   change.
 - CI verifies typecheck, tests and build on Ubuntu, Windows and macOS.
-- The plugin loads in **Settings → Extensions → Plugins**, and the pill appears in a session.
+- The plugin loads in **Settings → Extensions → Plugins**, the desktop asks for the `server-write`
+  permission, and the pill appears in a session. Its menu opens the panel, the panel and the
+  settings page draw, and the check age moves on after a minute without a user action.
 - The TUI loads in `opencode`: the footer mark appears, `/provider-status` lists services and models,
   and `tuiHomeFooter`, `tuiPromptFooter` and `tuiNotify` behave as configured.
 - A fetch against the live endpoint returns a snapshot whose services and models match the watched
