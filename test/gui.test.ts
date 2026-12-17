@@ -135,6 +135,7 @@ async function mount(reply: unknown, initialPrefs: Record<string, unknown> = {})
   const pages: PanelSpec[] = []
   const commands: Array<{ id: string; title: string; run: () => void }> = []
   const notices: Array<{ id?: string; title: string; body?: string; variant?: string }> = []
+  const ticks: Array<() => void> = []
   let stored: Record<string, unknown> = { ...initialPrefs }
   const opened: string[] = []
   const logs: string[] = []
@@ -200,12 +201,13 @@ async function mount(reply: unknown, initialPrefs: Record<string, unknown> = {})
     throw new Error(`The app does not provide ${id}`)
   }
 
-  new Function("module", "require", source)(module, require)
+  const fakeSetInterval = (callback: () => void) => void ticks.push(callback)
+  new Function("module", "require", "setInterval", "clearInterval", source)(module, require, fakeSetInterval, () => undefined)
   module.exports.setup!(ctx)
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { rpc, events, listeners, pills, panels, pages, commands, notices, saved: () => stored, opened, logs, refreshed: () => refreshed }
+  return { ticks, rpc, events, listeners, pills, panels, pages, commands, notices, saved: () => stored, opened, logs, refreshed: () => refreshed }
 }
 
 describe("the window bundle", () => {
@@ -509,8 +511,20 @@ describe("the window bundle", () => {
     expect(manifest).toMatch(/^id\s*=\s*"provider-status"/m)
   })
 
-  test("has no timer and never fetches the status endpoint", () => {
-    expect(source).not.toMatch(/\bsetInterval\b|\bsetTimeout\b/)
+  test("the redraw tick only redraws: no request, and the age moves on", async () => {
+    const { ticks, rpc, pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const before = rpc.length
+
+    expect(ticks).toHaveLength(1)
+    expect(pills).toHaveLength(1)
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(before)
+  })
+
+  test("has one timer, only for redrawing, and never fetches the status endpoint", () => {
+    expect(source.match(/\bsetInterval\b/g)).toHaveLength(1)
+    expect(source).not.toMatch(/\bsetTimeout\b/)
     expect(source).not.toMatch(/\bfetch\(/)
     expect(source).not.toMatch(/\bXMLHttpRequest\b|\bWebSocket\b/)
   })

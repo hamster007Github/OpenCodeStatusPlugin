@@ -34,6 +34,8 @@ const RPC_ID = "provider-status"
 const PANEL_ID = "status"
 /** The server polls about once a minute; a reload more often than this adds nothing. */
 const MIN_RELOAD_MS = 5000
+/** How often the window redraws its ages. Display only: no request is made. */
+const REDRAW_MS = 10_000
 const TIMEOUT_SECONDS = 20
 
 // The poller lives on the app's own server, and the status is app-wide. A window connected to another
@@ -124,6 +126,16 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   // The server emits after each successful poll. The event type's exact spelling belongs to the
   // host, so match on the RPC id instead of a fixed prefix, and log what arrives to learn it.
+  // The ages on screen ("checked 36 s") and the stale check are functions of the clock, so a window
+  // that waits for the next event would show a number that stopped, and a pill that never turns stale
+  // when the server goes quiet. This tick only redraws: it makes no request and reads no status.
+  const redraw = setInterval(() => {
+    pill?.Refresh()
+    panel?.Refresh()
+    settings?.Refresh()
+  }, REDRAW_MS)
+  ctx.Disposing?.Connect(() => clearInterval(redraw))
+
   const seen = new Set<string>()
   let lastReload = 0
 
