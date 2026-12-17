@@ -1,172 +1,176 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { createRoot, createSignal } from "solid-js"
-import * as gui from "@opencode/plugin/gui"
-import * as rpc from "@opencode/plugin/rpc"
-import * as effect from "effect"
+import { parsePayload } from "../src/status/parse"
 
 /**
- * Run the real GUI bundle against a fake host, the way the published V2 plugins test theirs.
- * This catches setup-time crashes and proves when the window reads the cache.
+ * Run the real window bundle (`dist/gui/init.js`) against a fake host, the way the desktop evaluates
+ * it: a script with `module` and `require`, whose `@opencode/plugin` is the host's. This catches
+ * setup-time crashes and pins the invariants the window has to keep: it reads the server's cache over
+ * RPC, from the app's own server, and it never fetches the status endpoint or runs a timer.
  *
- * `dist/` is not versioned, so a clean checkout has no bundle. Build it here, and rebuild it when
- * the source is newer, so the test never passes against a stale bundle after a local edit.
+ * `dist/` is not versioned, so a clean checkout has no bundle. Build it here, and rebuild it when the
+ * source is newer, so the test never passes against a stale bundle after a local edit.
  */
 const root = join(import.meta.dir, "..")
-const bundle = join(root, "dist", "gui-experimental.cjs")
+const bundle = join(root, "dist", "gui", "init.js")
 
-function newestSource(dir: string): number {
-  let newest = 0
+function newest(path: string): number {
+  const info = statSync(path)
+  if (!info.isDirectory()) return info.mtimeMs
 
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name)
-    newest = Math.max(newest, entry.isDirectory() ? newestSource(path) : statSync(path).mtimeMs)
-  }
-
-  return newest
+  return readdirSync(path).reduce((latest, name) => Math.max(latest, newest(join(path, name))), 0)
 }
 
-const stale =
-  !existsSync(bundle) ||
-  statSync(bundle).mtimeMs < Math.max(newestSource(join(root, "src")), statSync(join(root, "vite.config.ts")).mtimeMs)
+const inputs = [join(root, "src"), join(root, "gui"), join(root, "scripts", "build-gui.ts")]
 
-if (stale) {
+if (!existsSync(bundle) || statSync(bundle).mtimeMs < Math.max(...inputs.map(newest))) {
   const build = Bun.spawnSync(["bun", "run", "build"], { cwd: root, stdout: "inherit", stderr: "inherit" })
-  if (build.exitCode !== 0) {
-    throw new Error("bun run build failed; the GUI bundle test needs dist/gui-experimental.cjs")
-  }
+  if (build.exitCode !== 0) throw new Error("bun run build failed; the GUI bundle test needs dist/gui/init.js")
 }
 
 const source = readFileSync(bundle, "utf8")
+const english: Record<string, string> = JSON.parse(readFileSync(join(root, "dist", "gui", "locales", "en.json"), "utf8"))
 
-const inert: unknown = new Proxy(function () {}, { get: () => inert, apply: () => inert, construct: () => inert as object })
-const web = new Proxy({}, { get: () => inert })
-
-const provided: Record<string, unknown> = {
-  effect,
-  "solid-js": await import("solid-js"),
-  "solid-js/web": web,
-  "@opencode/plugin/gui": gui,
-  "@opencode/plugin/rpc": rpc,
-}
-
-const module = { exports: {} as { default?: gui.Plugin.Definition } }
-const require = (id: string) => {
-  if (id in provided) return provided[id]
-  throw new Error(`The app does not provide ${id}`)
-}
-
-new Function("module", "exports", "require", source)(module, module.exports, require)
-const definition = module.exports.default!
-
-const view = {
-  fetchedAt: 1_700_000_000_000,
-  checkedAt: 1_700_000_000_000,
-  staleAfterSeconds: 180,
-  intervalSeconds: 60,
-  apiUrl: "https://status.opencode.ai/api/status",
-  error: null,
-  snapshot: null,
-}
-
-function mount() {
-  const [session, setSession] = createSignal<unknown>(undefined)
-  const calls: Array<{ method: string; options: unknown }> = []
-  const remoteCalls: Array<{ method: string; options: unknown }> = []
-  const items: Array<{ registry: unknown; item: unknown }> = []
-
-  const client = {
-    rpc: () => ({
-      snapshot: async (_input: unknown, options: unknown) => {
-        calls.push({ method: "snapshot", options })
-        return view
-      },
-      refresh: async (_input: unknown, options: unknown) => {
-        calls.push({ method: "refresh", options })
-        return view
-      },
-      events: { on: () => () => undefined },
+/** The server's cache: the snapshot is already normalised, as the RPC returns it. */
+function healthy(at: number) {
+  return {
+    fetchedAt: at,
+    checkedAt: at,
+    staleAfterSeconds: 180,
+    intervalSeconds: 60,
+    apiUrl: "https://status.opencode.ai/api/status",
+    error: null,
+    snapshot: parsePayload({
+      updatedAt: at,
+      since: at,
+      stale: false,
+      status: "operational",
+      components: [{ service: "go", status: "operational", reason: "none", since: 0, models: [], breakdown: [], speed: {} }],
+      incidents: [],
+      notes: [],
+      history: [],
     }),
   }
+}
 
-  const remoteClient = {
-    rpc: () => ({
-      snapshot: async (_input: unknown, options: unknown) => {
-        remoteCalls.push({ method: "snapshot", options })
-        return view
+interface Pill {
+  id: string
+  show: (props: { sessionId: string; directory: string }) =>
+    | { label: string; tone?: string; title?: string; rows?: Array<{ id: string; label: string }> }
+    | undefined
+}
+
+async function mount(reply: unknown) {
+  const rpc: Array<{ id: string; method: string; options: Record<string, unknown> }> = []
+  const events: Array<{ prefix: string; options: unknown }> = []
+  const listeners: Array<(event: { type: string }) => void> = []
+  const pills: Pill[] = []
+  let refreshed = 0
+
+  const services = {
+    Server: {
+      RpcAsync: async (id: string, method: string, _input: unknown, options: Record<string, unknown>) => {
+        rpc.push({ id, method, options })
+        return reply
       },
-      refresh: async (_input: unknown, options: unknown) => {
-        remoteCalls.push({ method: "refresh", options })
-        return view
+      OnEvent: (prefix: string, options: unknown) => {
+        events.push({ prefix, options })
+        return { Connect: (callback: (event: { type: string }) => void) => void listeners.push(callback) }
       },
-      events: { on: () => () => undefined },
-    }),
+      Connected: { Connect: () => undefined },
+    },
+    Store: { Value: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }) },
+    I18n: { T: (key: string) => english[key] ?? key },
+    Console: { Log: () => undefined },
   }
 
   const ctx = {
     id: "provider-status",
     options: {},
-    signal: new AbortController().signal,
-    client,
-    sessions: { current: session },
-    stores: { prefs: { value: {}, update: (mutate: (draft: object) => void) => mutate({}) } },
-    attention: { notify: async () => ({ notification: false, sound: false }) },
-    add: (registry: unknown, item: unknown) => items.push({ registry, item }),
-    t: (key: string) => key,
-    plural: (key: string) => key,
+    services,
+    AddComposerPill: (spec: Pill) => {
+      pills.push(spec)
+      return { Refresh: () => void refreshed++ }
+    },
   }
 
-  let cleanup: unknown
-  createRoot(() => {
-    cleanup = definition.setup!(ctx as never)
-  })
+  const module: { exports: { setup?: (ctx: unknown) => void } } = { exports: {} }
+  const require = (id: string) => {
+    if (id === "@opencode/plugin") return { defineWindow: (setup: (ctx: unknown) => void) => ({ setup }) }
+    throw new Error(`The app does not provide ${id}`)
+  }
 
-  return { calls, remoteCalls, remoteClient, items, setSession, cleanup }
+  new Function("module", "require", source)(module, require)
+  module.exports.setup!(ctx)
+  // The first read is asynchronous: let it land.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  return { rpc, events, listeners, pills, refreshed: () => refreshed }
 }
 
-describe("the GUI bundle", () => {
-  test("registers its contributions without a session", () => {
-    const { items } = mount()
+describe("the window bundle", () => {
+  test("registers one composer pill and reads the cache at setup", async () => {
+    const { rpc, pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
 
-    expect(items.map((entry) => entry.registry)).toEqual([
-      gui.Command,
-      gui.ComposerPill,
-      gui.Panel,
-      gui.MenuItem,
-      gui.SettingsPage,
-      gui.Style,
-    ])
+    expect(pills.map((pill) => pill.id)).toEqual(["status"])
+    expect(rpc.map((call) => [call.id, call.method])).toEqual([["provider-status", "snapshot"]])
   })
 
-  test("does not read the cache at setup, before a session is routed", () => {
-    // The app's client is not ready before a session mounts; reading there can hang. The session
-    // keyed read lives in createKeyed, which is inert outside the app's runtime and cannot be
-    // asserted here.
-    const { calls } = mount()
-    expect(calls).toEqual([])
+  test("reads the app's own server and listens to it, whatever server the window is on", async () => {
+    const { rpc, events } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+
+    for (const call of rpc) expect(call.options.server).toBe("local")
+    expect(events.map((entry) => entry.options)).toEqual([{ server: "local" }])
   })
 
-  test("reads the app's own server for a session on another server, without its location", async () => {
-    const { calls, remoteCalls, remoteClient, items, setSession } = mount()
-    const panel = items.find((entry) => entry.registry === gui.Panel)?.item as { focus: () => void }
+  test("shows a healthy, fresh scope as healthy", async () => {
+    const { pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
 
-    setSession({
-      key: "remote\nsession",
-      server: { client: remoteClient },
-      location: { directory: "/remote/project" },
-    })
+    expect(shown?.label).toContain("[Go]")
+    expect(shown?.tone).toBe("success")
+  })
 
-    panel.focus()
+  test("accepts the view wrapped in an output envelope", async () => {
+    const { pills } = await mount({ ok: true, status: 200, json: { output: healthy(Date.now()) }, text: "" })
+
+    expect(pills[0]!.show({ sessionId: "s", directory: "/" })?.tone).toBe("success")
+  })
+
+  test("never shows a stale answer as healthy", async () => {
+    const { pills } = await mount({ ok: true, status: 200, json: healthy(Date.now() - 3_600_000), text: "" })
+    const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
+
+    expect(shown?.tone).toBe("warning")
+    expect(shown?.title).toContain("stale")
+  })
+
+  test("shows an unreachable server as unknown, never as operational", async () => {
+    const { pills } = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
+    const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
+
+    expect(shown).toBeDefined()
+    expect(shown?.tone).not.toBe("success")
+    expect(shown?.title).toContain("unknown")
+  })
+
+  test("reloads on the server's event and ignores unrelated ones", async () => {
+    const { rpc, listeners } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    expect(rpc).toHaveLength(1)
+
+    for (const listener of listeners) listener({ type: "session.updated" })
     await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(1)
 
-    // The status is app-wide: the other server does not need the plugin.
-    expect(remoteCalls).toEqual([])
-    expect(calls.length).toBeGreaterThan(0)
+    for (const listener of listeners) listener({ type: "rpc.provider-status.changed" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(2)
+  })
 
-    // A location the app's server does not know is rejected by the RPC.
-    for (const call of calls) {
-      expect(call.options).not.toHaveProperty("location")
-    }
+  test("has no timer and never fetches the status endpoint", () => {
+    expect(source).not.toMatch(/\bsetInterval\b|\bsetTimeout\b/)
+    expect(source).not.toMatch(/\bfetch\(/)
+    expect(source).not.toMatch(/\bXMLHttpRequest\b|\bWebSocket\b/)
   })
 })

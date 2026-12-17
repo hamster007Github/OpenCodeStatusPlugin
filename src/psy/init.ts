@@ -28,6 +28,10 @@ declare const __out: { half?: unknown }
 const RPC_ID = "provider-status"
 const TIMEOUT_SECONDS = 20
 
+// The poller lives on the app's own server, and the status is app-wide. A window connected to another
+// server (a WSL or remote one) still reads this cache, so that server does not need the plugin.
+const APP_SERVER = "local"
+
 __out.half = plugin.defineWindow((ctx: any) => {
   const { Server, Store, I18n, Console } = ctx.services
   const t = (key: string): string => I18n.T(key)
@@ -48,7 +52,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   const call = async (method: "snapshot" | "refresh") => {
     try {
-      const res = await Server.RpcAsync(RPC_ID, method, {}, { timeout: TIMEOUT_SECONDS })
+      const res = await Server.RpcAsync(RPC_ID, method, {}, { server: APP_SERVER, timeout: TIMEOUT_SECONDS })
       // The envelope is untrusted like the document inside it: accept the view as the body, or
       // wrapped in `output`, and nothing else.
       const next = res.ok ? (parseView(res.json) ?? parseView(res.json?.output)) : null
@@ -68,7 +72,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   // The server emits after each successful poll. The event type's exact spelling belongs to the
   // host, so match on the RPC id instead of a fixed prefix, and log what arrives to learn it.
-  Server.OnEvent("").Connect((event: { type: string }) => {
+  Server.OnEvent("", { server: APP_SERVER }).Connect((event: { type: string }) => {
     if (!event.type.includes(RPC_ID)) return
     Console.Log("provider-status event:", event.type)
     void call("snapshot")
