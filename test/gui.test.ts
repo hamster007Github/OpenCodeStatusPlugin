@@ -123,14 +123,16 @@ interface Pill {
     | undefined
 }
 
-async function mount(reply: unknown) {
+async function mount(reply: unknown, initialPrefs: Record<string, unknown> = {}) {
   const rpc: Array<{ id: string; method: string; options: Record<string, unknown> }> = []
   const events: Array<{ prefix: string; options: unknown }> = []
   const listeners: Array<(event: { type: string }) => void> = []
   const pills: Pill[] = []
   const panels: PanelSpec[] = []
   const pages: PanelSpec[] = []
-  let stored: Record<string, unknown> = {}
+  const commands: Array<{ id: string; title: string; run: () => void }> = []
+  const notices: Array<{ id?: string; title: string; body?: string; variant?: string }> = []
+  let stored: Record<string, unknown> = { ...initialPrefs }
   const opened: string[] = []
   const logs: string[] = []
   let refreshed = 0
@@ -157,6 +159,7 @@ async function mount(reply: unknown) {
     I18n: { T: (key: string) => english[key] ?? key },
     System: { OpenExternal: () => undefined },
     Layout: { OpenPanel: (id: string) => void opened.push(id) },
+    Notifications: { Notify: (spec: { id?: string; title: string; body?: string; variant?: string }) => void notices.push(spec) },
     Console: {
       Log: (...args: unknown[]) => void logs.push(args.join(" ")),
       Warn: (...args: unknown[]) => void logs.push(args.join(" ")),
@@ -181,6 +184,10 @@ async function mount(reply: unknown) {
       return { Refresh: () => undefined }
     },
     CreateEditor: (initial?: string) => ({ Text: () => initial ?? "" }),
+    AddCommand: (spec: { id: string; title: string; run: () => void }) => {
+      commands.push(spec)
+      return { Refresh: () => undefined }
+    },
   }
 
   const module: { exports: { setup?: (ctx: unknown) => void } } = { exports: {} }
@@ -195,7 +202,7 @@ async function mount(reply: unknown) {
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { rpc, events, listeners, pills, panels, pages, saved: () => stored, opened, logs, refreshed: () => refreshed }
+  return { rpc, events, listeners, pills, panels, pages, commands, notices, saved: () => stored, opened, logs, refreshed: () => refreshed }
 }
 
 describe("the window bundle", () => {
@@ -221,6 +228,63 @@ describe("the window bundle", () => {
       open!.press!()
       expect(opened).toEqual(["status"])
     }
+  })
+
+  /** A feed in which Go is in the given state. */
+  function unhealthy(state: "degraded" | "outage") {
+    const view = healthy(Date.now())
+    const snapshot = parsePayload({
+      updatedAt: Date.now(),
+      since: 1000,
+      stale: false,
+      status: state,
+      components: [{ service: "go", status: state, reason: "errors", since: 1000, models: [], breakdown: [], speed: {} }],
+      incidents: [],
+      notes: [],
+      history: [],
+    })
+    return { ...view, snapshot }
+  }
+
+  test("registers the open command, and it opens the panel", async () => {
+    const { commands, opened } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+
+    expect(commands.map((command) => command.id)).toEqual(["open"])
+    commands[0]!.run()
+    expect(opened).toEqual(["status"])
+  })
+
+  test("sends no notification unless the user opted in", async () => {
+    const { notices } = await mount({ ok: true, status: 200, json: unhealthy("outage"), text: "" })
+
+    expect(notices).toEqual([])
+  })
+
+  test("notifies once about an outage in the watched scope, with an id the host can deduplicate", async () => {
+    const { notices, listeners } = await mount({ ok: true, status: 200, json: unhealthy("outage"), text: "" }, { notify: "degraded" })
+
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.variant).toBe("error")
+    expect(notices[0]!.id).toContain("go")
+
+    // The same incident arriving again (a reload, the next poll) says nothing new.
+    listeners[0]!({ type: "provider-status.changed" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(notices).toHaveLength(1)
+  })
+
+  test("a notification level above the state stays silent, and a healthy feed never notifies", async () => {
+    const quiet = await mount({ ok: true, status: 200, json: unhealthy("degraded"), text: "" }, { notify: "outage" })
+    expect(quiet.notices).toEqual([])
+
+    const fine = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" }, { notify: "degraded" })
+    expect(fine.notices).toEqual([])
+  })
+
+  test("an unreachable server is not an outage and sends no notification", async () => {
+    const { notices } = await mount({ ok: false, status: 0, text: "", error: "connection refused" }, { notify: "degraded" })
+
+    expect(notices).toEqual([])
   })
 
   test("the settings page writes overrides, never a copy of the options", async () => {

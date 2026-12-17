@@ -4,6 +4,7 @@ import { LIGHT_KEYS, mergeLights } from "../status/lights"
 import { statusMark, toneOf } from "../status/marks"
 import { effectiveScope, resolveOptions } from "../status/options"
 import { parseView } from "../status/parse"
+import { noticeFor } from "./notify"
 import { renderPanel } from "./panel"
 import { renderSettings } from "./settings"
 import { isStale, scopeStatus } from "../status/select"
@@ -58,6 +59,29 @@ __out.half = plugin.defineWindow((ctx: any) => {
     error: reason,
   })
 
+  /** The last notice this window sent, so a reload of the same cache does not repeat it. */
+  let lastNotice: string | null = null
+
+  /** Tells the user about a new incident in the watched scope, if they opted in. */
+  const announce = (current: StatusView) => {
+    try {
+      const notice = noticeFor(current, resolveOptions(ctx.options), (prefs.Get() ?? {}) as PrefsValue, t, ctx.id)
+
+      // Healthy again: the next incident may notify.
+      if (!notice) {
+        lastNotice = null
+        return
+      }
+      if (notice.id === lastNotice) return
+      lastNotice = notice.id
+
+      // The same `id` in another window is deduplicated by the host.
+      ctx.services.Notifications.Notify({ id: notice.id, title: notice.title, body: notice.body, variant: notice.variant })
+    } catch (cause) {
+      Console.Warn("provider-status notification failed:", cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
   const call = async (method: "snapshot" | "refresh") => {
     busy = method === "refresh"
     if (busy) panel?.Refresh()
@@ -68,8 +92,10 @@ __out.half = plugin.defineWindow((ctx: any) => {
       // wrapped in `output`, and nothing else.
       const next = res.ok ? (parseView(res.json) ?? parseView(res.json?.output)) : null
 
-      if (next) view = next
-      else {
+      if (next) {
+        view = next
+        announce(next)
+      } else {
         // The reason belongs in the plugin console: the pill only says "unknown". Log the shape, never
         // the whole body.
         Console.Warn(
@@ -142,6 +168,13 @@ __out.half = plugin.defineWindow((ctx: any) => {
         prefs: overrides,
       })
     },
+  })
+
+  ctx.AddCommand({
+    id: "open",
+    title: t("command.open"),
+    keywords: "status provider go health",
+    run: () => ctx.services.Layout.OpenPanel(PANEL_ID),
   })
 
   // One editor per light, created once: a field keeps its text between renders. It starts with the
