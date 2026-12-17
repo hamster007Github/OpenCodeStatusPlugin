@@ -182,7 +182,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
     // `col` stacks the rows; a `box` lays its children on top of each other.
     return ui.col(
-      { pad: 8, gap: 6 },
+      { pad: 8, gap: 6, align: "start" },
       shown.rows.map((row) =>
         ui.row({ gap: 8 }, [
           ui.icon(row.icon, { color: TOKEN[row.tone ?? ""] ?? "icon-weak" }),
