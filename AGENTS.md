@@ -144,8 +144,11 @@ Least privilege, and nothing that the global configuration denies is re-enabled.
 - Allowed: `read`, `glob`, `grep`, `webfetch`, `websearch`, and `edit` for the project's own files.
 - `shell` allows the project loop — `bun install`, `bun run typecheck`, `bun test`, `bun run build`,
   `bun run dev`, `bun outdated` — read-only git inspection including `git remote -v`, and read-only
-  server introspection (`opencode api get`, the plugin's own RPC). Installing a toolchain, adding a
-  dependency, publishing, restarting the service and loading the plugin still ask.
+  server introspection (`opencode api get`, the plugin's own RPC). It also allows plain inspection
+  (`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `grep`, `find` without `-exec`/`-delete`), local git
+  (`git branch`, `git add`, `git commit`) and the same build/test loop after `cd <dir> &&`.
+  Installing a toolchain, adding a dependency, restarting the service and loading the plugin
+  still ask; publishing is denied (see below).
 - Denied: reads of `*.env*`, `~/.ssh`, `~/.aws`, GitHub CLI credentials and the OpenCode
   `auth.json`; the status page's HTML (`https://status.opencode.ai`), while `/api/status` stays
   fetchable.
@@ -153,7 +156,12 @@ Least privilege, and nothing that the global configuration denies is re-enabled.
   `tool-output` and `shell`. They are not editable.
 - **Remote git is denied as a policy, not a permission.** No push, no remote change, no `gh` action
   that writes to GitHub (repo, PR, release, workflow, issue, label, secret, variable, ruleset, gist,
-  api). A policy denial survives "Allow always" and any later rule.
+  api, auth), and no direct calls to `api.github.com`. A policy denial survives "Allow always" and
+  any later rule.
+- **Publishing is denied as a policy too:** `npm`/`pnpm`/`yarn`/`bun publish`, `unpublish`,
+  `deprecate`, `dist-tag`, `owner`, `access`, `token`, `login`, `.npmrc` and `registry.npmjs.org`
+  in the command text. This is not a full protection: a script that publishes internally is not
+  caught, so the project holds no npm token.
 - `external_directory` asks, so a write outside this folder needs an approval. An approval is
   durable, so the guarantee is a prompt, not a wall; it is never permission to edit outside the
   project. `glob` and `grep` are not gated by that rule, so they stay inside this folder by

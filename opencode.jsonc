@@ -46,6 +46,31 @@
     { "action": "shell", "resource": "bun test *", "effect": "allow" },
     { "action": "shell", "resource": "bun outdated", "effect": "allow" },
     { "action": "shell", "resource": "bun run build", "effect": "allow" },
+    { "action": "shell", "resource": "bun run test", "effect": "allow" },
+    { "action": "shell", "resource": "bun run check:api", "effect": "allow" },
+    { "action": "shell", "resource": "bun scripts/api-contract.ts", "effect": "allow" },
+    { "action": "shell", "resource": "bun x tsc --noEmit", "effect": "allow" },
+    // The same loop after "cd <dir> &&". Deliberately not a leading "*": an allow like "*bun test*"
+    // would let any command through that merely contains the text.
+    { "action": "shell", "resource": "cd * && bun test *", "effect": "allow" },
+    { "action": "shell", "resource": "cd * && bun run typecheck", "effect": "allow" },
+    { "action": "shell", "resource": "cd * && bun run build", "effect": "allow" },
+    { "action": "shell", "resource": "cd * && bun run check:api", "effect": "allow" },
+    // Read-only inspection and local git. Push stays denied as a policy.
+    { "action": "shell", "resource": "ls *", "effect": "allow" },
+    { "action": "shell", "resource": "pwd", "effect": "allow" },
+    { "action": "shell", "resource": "cat *", "effect": "allow" },
+    { "action": "shell", "resource": "head *", "effect": "allow" },
+    { "action": "shell", "resource": "tail *", "effect": "allow" },
+    { "action": "shell", "resource": "wc *", "effect": "allow" },
+    { "action": "shell", "resource": "rg *", "effect": "allow" },
+    { "action": "shell", "resource": "grep *", "effect": "allow" },
+    { "action": "shell", "resource": "find *", "effect": "allow" },
+    { "action": "shell", "resource": "find * -delete*", "effect": "ask" },
+    { "action": "shell", "resource": "find * -exec*", "effect": "ask" },
+    { "action": "shell", "resource": "git branch *", "effect": "allow" },
+    { "action": "shell", "resource": "git add *", "effect": "allow" },
+    { "action": "shell", "resource": "git commit *", "effect": "allow" },
     { "action": "shell", "resource": "bun run dev", "effect": "allow" },
     { "action": "shell", "resource": "git status *", "effect": "allow" },
     { "action": "shell", "resource": "git diff *", "effect": "allow" },
@@ -109,6 +134,34 @@
     { "action": "tool.use", "resource": "shell:gh secret *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:gh variable *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:gh ruleset *", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:gh gist *", "effect": "deny" }
+    { "action": "tool.use", "resource": "shell:gh gist *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh auth *", "effect": "deny" },
+
+    // Publishing to npm: as policies, so "Allow always" cannot open them. The leading "*" also
+    // catches "cd x && npm publish" and "sh -c 'npm publish'". Matches the command text only;
+    // a script that publishes internally (e.g. "bun run release") is not caught.
+    { "action": "tool.use", "resource": "shell:*npm publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm unpublish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm deprecate*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm dist-tag*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm owner*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm access*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm token*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm login*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*npm adduser*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*pnpm publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*yarn publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*yarn npm publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*bun publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*bun pm publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*changeset publish*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*.npmrc*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*registry.npmjs.org*", "effect": "deny" },
+
+    // Direct GitHub API access and push workarounds beyond the rules above.
+    { "action": "tool.use", "resource": "shell:*api.github.com*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*uploads.github.com*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*git config*pushurl*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:*git config*remote.*", "effect": "deny" }
   ]
 }
