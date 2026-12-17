@@ -66,6 +66,7 @@ async function mount(reply: unknown) {
   const events: Array<{ prefix: string; options: unknown }> = []
   const listeners: Array<(event: { type: string }) => void> = []
   const pills: Pill[] = []
+  const logs: string[] = []
   let refreshed = 0
 
   const services = {
@@ -82,7 +83,11 @@ async function mount(reply: unknown) {
     },
     Store: { Value: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }) },
     I18n: { T: (key: string) => english[key] ?? key },
-    Console: { Log: () => undefined },
+    Console: {
+      Log: (...args: unknown[]) => void logs.push(args.join(" ")),
+      Warn: (...args: unknown[]) => void logs.push(args.join(" ")),
+      Error: (...args: unknown[]) => void logs.push(args.join(" ")),
+    },
   }
 
   const ctx = {
@@ -106,7 +111,7 @@ async function mount(reply: unknown) {
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { rpc, events, listeners, pills, refreshed: () => refreshed }
+  return { rpc, events, listeners, pills, logs, refreshed: () => refreshed }
 }
 
 describe("the window bundle", () => {
@@ -147,12 +152,16 @@ describe("the window bundle", () => {
   })
 
   test("shows an unreachable server as unknown, never as operational", async () => {
-    const { pills } = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
+    const { pills, logs } = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
     const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
 
     expect(shown).toBeDefined()
     expect(shown?.tone).not.toBe("success")
     expect(shown?.title).toContain("unknown")
+
+    // The pill only says "unknown", so the reason is in its menu and in the plugin console.
+    expect(shown?.rows?.map((row) => row.label)).toEqual(["connection refused"])
+    expect(logs.join("\n")).toContain("connection refused")
   })
 
   test("reloads on the server's event and ignores unrelated ones", async () => {

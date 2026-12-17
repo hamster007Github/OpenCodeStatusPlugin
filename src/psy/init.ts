@@ -58,8 +58,17 @@ __out.half = plugin.defineWindow((ctx: any) => {
       const next = res.ok ? (parseView(res.json) ?? parseView(res.json?.output)) : null
 
       if (next) view = next
-      else if (!view || view.snapshot === null) view = unreachable(res.error ?? "the server sent no status document")
+      else {
+        // The reason belongs in the plugin console: the pill only says "unknown". Log the shape, never
+        // the whole body.
+        Console.Warn(
+          `provider-status ${method} failed: ok=${res.ok} status=${res.status} error=${res.error ?? "-"}`,
+          `body=${String(res.text ?? "").slice(0, 200)}`,
+        )
+        if (!view || view.snapshot === null) view = unreachable(res.error ?? `the server answered ${res.status} without a status document`)
+      }
     } catch (cause) {
+      Console.Error(`provider-status ${method} threw:`, cause instanceof Error ? cause.message : String(cause))
       if (!view || view.snapshot === null) {
         view = unreachable(cause instanceof Error && cause.message ? cause.message : "the OpenCode server did not answer")
       }
@@ -111,17 +120,24 @@ __out.half = plugin.defineWindow((ctx: any) => {
         // Unknown and stale never look healthy.
         tone: stale ? "warning" : toneOf(state),
         title: words.join(" · "),
-        rows: (scoped?.services ?? []).map((service) => ({
-          id: service.service,
-          label: serviceLabel(t, service.service),
-          detail:
-            service.reason === "none"
-              ? stateWord(t, service.state)
-              : `${stateWord(t, service.state)} · ${reasonWord(t, service.reason)}`,
-          icon: service.state === "operational" ? "circle-check" : "status",
-          tone: toneOf(service.state),
-        })),
+        rows: scoped
+          ? serviceRows(scoped.services)
+          : [{ id: "error", label: view.error ?? t("state.unknown"), icon: "status", tone: "warning" }],
       }
     },
   })
+
+  /** One row per watched service, with its state and reason. */
+  function serviceRows(services: NonNullable<ReturnType<typeof scopeStatus>>["services"]) {
+    return services.map((service) => ({
+      id: service.service,
+      label: serviceLabel(t, service.service),
+      detail:
+        service.reason === "none"
+          ? stateWord(t, service.state)
+          : `${stateWord(t, service.state)} · ${reasonWord(t, service.reason)}`,
+      icon: service.state === "operational" ? "circle-check" : "status",
+      tone: toneOf(service.state),
+    }))
+  }
 })
