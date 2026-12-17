@@ -32,6 +32,8 @@ declare const __out: { half?: unknown }
 
 const RPC_ID = "provider-status"
 const PANEL_ID = "status"
+/** The server polls about once a minute; a reload more often than this adds nothing. */
+const MIN_RELOAD_MS = 5000
 const TIMEOUT_SECONDS = 20
 
 // The poller lives on the app's own server, and the status is app-wide. A window connected to another
@@ -122,9 +124,30 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   // The server emits after each successful poll. The event type's exact spelling belongs to the
   // host, so match on the RPC id instead of a fixed prefix, and log what arrives to learn it.
-  Server.OnEvent("", { server: APP_SERVER }).Connect((event: { type: string }) => {
-    if (!event.type.includes(RPC_ID)) return
-    Console.Log("provider-status event:", event.type)
+  const seen = new Set<string>()
+  let lastReload = 0
+
+  Server.OnEvent("", { server: APP_SERVER }).Connect((event: { type: string; data?: Record<string, unknown> }) => {
+    // Learn the spelling: each distinct type is logged once, so the plugin console shows which one the
+    // server's `changed` arrives as. Capped, so a busy server cannot fill the console.
+    if (!seen.has(event.type) && seen.size < 80) {
+      seen.add(event.type)
+      Console.Log("provider-status saw event type:", event.type)
+    }
+
+    // The spelling is the host's. Accept the id in the type, a plugin or RPC event, or the id in the
+    // payload, and reload at most every few seconds so a broad match cannot flood the server.
+    const data = event.data ?? {}
+    const ours =
+      event.type.includes(RPC_ID) ||
+      /rpc|plugin/i.test(event.type) ||
+      [data.id, data.rpc, data.rpcId, data.plugin, data.pluginId].includes(RPC_ID)
+    if (!ours) return
+
+    const now = Date.now()
+    if (now - lastReload < MIN_RELOAD_MS) return
+    lastReload = now
+
     void call("snapshot")
   })
 

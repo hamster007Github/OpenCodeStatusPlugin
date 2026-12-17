@@ -473,6 +473,33 @@ describe("the window bundle", () => {
     expect(rpc).toHaveLength(2)
   })
 
+  test("finds the server's event whichever way the host spells it", async () => {
+    const spellings = [
+      { type: "plugin.event", data: {} },
+      { type: "something.changed", data: { rpcId: "provider-status" } },
+      { type: "provider-status.changed" },
+    ]
+
+    for (const event of spellings) {
+      const { rpc, listeners } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+      for (const listener of listeners) listener(event)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(rpc).toHaveLength(2)
+    }
+  })
+
+  test("a burst of events reloads once, and every new event type is logged once", async () => {
+    const { rpc, listeners, logs } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+
+    for (let index = 0; index < 5; index++) for (const listener of listeners) listener({ type: "plugin.provider-status" })
+    for (let index = 0; index < 3; index++) for (const listener of listeners) listener({ type: "session.updated" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(rpc).toHaveLength(2)
+    expect(logs.filter((line) => line.includes("session.updated"))).toHaveLength(1)
+    expect(logs.filter((line) => line.includes("plugin.provider-status"))).toHaveLength(1)
+  })
+
   test("declares the capability its RPC call needs, and the id the server part uses", () => {
     // The host refuses `Server.RpcAsync` for a plugin that does not declare `server-write`.
     const manifest = readFileSync(join(root, "dist", "gui", "plugin.toml"), "utf8")
