@@ -5,6 +5,36 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-17
+
+### Fixed
+
+- The 7-day strip fills the panel's width and follows the sidebar when it is resized; each bucket is
+  a bar that shares the row instead of an icon of fixed width.
+- The check age in the pill and the panel moves on without reopening a menu or panel: a display-only
+  tick redraws every 5 seconds and makes no request, so stale and unknown states are re-evaluated too.
+- The window reloads on the server's `changed` event whichever way the host spells it, and an
+  unrelated plugin event can no longer throttle the server's own event.
+
+### Added
+
+- The desktop screenshots in the README show the Psychoscript window half.
+
+### Changed
+
+- **The desktop part is rewritten for OpenCode Desktop 2.6**, which replaced its plugin runtime with
+  Psychoscript. This is a breaking change while at 0.x: the plugin needs Desktop 2.6 or later, and
+  the earlier plugin API is gone, so an older desktop no longer loads the window part. The pill, the
+  panel, the settings page, the `provider-status.open` command and the opt-in notifications behave
+  as before. The CLI is unchanged.
+- The window half declares the `server-write` capability, which the app requires to call the plugin's
+  own server RPC (`snapshot`, `refresh`). The desktop asks the user to approve it.
+- `./gui-experimental` now points at `dist/gui/plugin.toml` (a manifest, one script and the
+  locales) instead of one CommonJS file, and the Vite build is gone.
+- The pill menu has a link to the panel, so the panel no longer has to be found in the sidebar.
+- `@opencode/plugin` is pinned to 2.6.1, the version the plugin is now built and tested against
+  (was 2.2.5). The server part and the RPC contract compile unchanged.
+
 ## [0.1.1] - 2026-11-27
 
 ### Added

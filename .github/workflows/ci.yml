@@ -8,10 +8,17 @@ on:
 permissions:
   contents: read
 
+# A new push to the same pull request supersedes the run in progress. `main` is never cancelled, so
+# every merged commit has a complete result.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -30,11 +37,26 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Build the GUI bundle
+      - name: Build the window half
         run: bun run build
 
-      - name: Test the status domain
+      - name: Test the status domain, the window half and the release metadata
         run: bun test
 
-      - name: The bundle is one CommonJS file
-        run: bun -e "require('node:fs').statSync('dist/gui-experimental.cjs')"
+      - name: The window half is a manifest, one script and the locales
+        run: bun -e "for (const file of ['plugin.toml', 'init.js', 'locales/en.json', 'locales/de.json']) require('node:fs').statSync('dist/gui/' + file)"
+
+  # One stable name for branch protection. Require this check instead of the three matrix entries, so
+  # changing the matrix never leaves a required check that no longer exists.
+  ci:
+    name: CI
+    if: always()
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every platform passed
+        run: |
+          if [ "${{ needs.verify.result }}" != "success" ]; then
+            echo "verify: ${{ needs.verify.result }}"
+            exit 1
+          fi

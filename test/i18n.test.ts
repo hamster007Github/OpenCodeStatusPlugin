@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { de, en } from "../src/gui/i18n"
+import { de, en } from "../src/i18n"
 
-const gui = join(import.meta.dir, "..", "src", "gui")
+const gui = join(import.meta.dir, "..", "src", "psy")
 
 function walk(path: string): string[] {
   return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
@@ -13,7 +13,7 @@ function walk(path: string): string[] {
 }
 
 /**
- * `ctx.t` returns an empty string for a key the dictionary does not have, so a
+ * `t` returns an empty string for a key the dictionary does not have, so a
  * missing key shows as a blank label instead of an obvious error. Every key a
  * surface uses literally must exist in both languages.
  */
@@ -23,8 +23,11 @@ describe("the copy dictionary", () => {
 
     for (const file of walk(gui)) {
       const source = readFileSync(file, "utf8")
-      for (const match of source.matchAll(/ctx\.t\("([^"]+)"\)/g)) used.add(match[1]!)
+      for (const match of source.matchAll(/\bt\("([^"]+)"\)/g)) used.add(match[1]!)
     }
+
+    // A scan that finds nothing proves nothing.
+    expect(used.size).toBeGreaterThan(20)
 
     const missing = [...used].filter((key) => !(key in en) || !(key in de))
     expect(missing).toEqual([])

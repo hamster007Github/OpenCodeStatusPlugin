@@ -106,10 +106,13 @@ staleness rules are documented in [`docs/status-feed.md`](https://github.com/ham
 
 ## Requirements
 
-- OpenCode Desktop 2.x. The GUI plugin API is experimental and may change between releases.
+- OpenCode Desktop **2.6 or later**. From 2.6 the desktop loads window plugins written for its
+  Psychoscript runtime; the older desktop plugin API this package used before 0.2.0 is gone, so an
+  earlier desktop does not load the window part. The Psychoscript contract is experimental and may
+  change between releases.
 - OpenCode 2.x for the CLI/TUI part. The same global plugin entry loads it; no separate `cli.json`
   entry is needed because the package has a server part.
-- This build was made against `@opencode/plugin` **2.2.5**.
+- This build was made against `@opencode/plugin` **2.6.1**.
 - The plugin listed in the **global** `opencode.jsonc`: the desktop app reads plugins only from the
   server it runs, and a plugin's GUI reaches every window only when it is configured globally.
 - For development: Bun 1.x.
@@ -162,6 +165,14 @@ For local development, point your **global** config at this folder:
 
 List the plugin in one place only. A second entry in the project config loads another instance with
 the same id, and the desktop app reports the plugin as failed.
+
+### Permission the desktop asks for
+
+The window half declares one capability, `server-write`, because that is what the app requires of a
+window that calls a plugin's server RPC. The plugin uses it for exactly two calls to its own server
+part, `snapshot` (read the cache) and `refresh` (poll now). It never calls another endpoint, fetches
+the status feed or reads credentials. Without the permission the pill shows the reason as *unknown*,
+never as healthy.
 
 ## Update
 
@@ -262,11 +273,15 @@ status.opencode.ai/api/status
 - `src/index.ts` — server part: the poller, the last-good cache, the RPC registration and the
   `changed` event.
 - `src/rpc.ts` — the RPC contract (`opencode-status-plugin/rpc`), shared by both sides.
-- `src/gui.tsx` — the `./gui-experimental` entry.
-- `src/gui/` — window setup, pill, panel, settings page, store and the panel styles.
+- `gui/plugin.toml` — the window half's Psychoscript manifest; `./gui-experimental` points at its
+  built copy in `dist/gui/`.
+- `src/psy/` — the window half: `init.ts` (setup, pill, command, RPC), `panel.ts`, `settings.ts` and
+  `notify.ts`.
+- `src/i18n.ts` — the English and German dictionaries; the build writes them to `dist/gui/locales/`
+  and the CLI reads them directly.
 - `src/tui.tsx` — the `./tui` entry.
 - `src/tui/` — CLI controller, footer mark, detail dialogs, notifications and copy.
-- `src/copy.ts` — translator-based labels shared by the GUI and the CLI.
+- `src/copy.ts` — translator-based labels shared by the window and the CLI.
 - `src/status/` — the status domain: types, fetch, parsing, watched-scope selectors, formatting and
   the shared severity mark.
 
@@ -280,9 +295,10 @@ Facts the code keeps:
 - **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
   speeds degrade to `unknown` or to no value. A response that does not look like a status document
   keeps the previous cache and marks the view stale.
-- **Neither surface has a timer.** The window reads the cache when a session is routed, on every
-  `changed` event (one per successful poll, so a window that missed a transition still catches up),
-  and when the panel is focused. The CLI reads on setup, on every `changed` event, and when its
+- **Neither surface polls.** The window's only timer redraws the check age every 5 seconds and
+  makes no request. The window reads the cache when it starts, when the server
+  reconnects and on every `changed` event (one per successful poll, so a window that missed a
+  transition still catches up). The CLI reads on setup, on every `changed` event, and when its
   refresh command runs. A refresh asks the server to poll; the poller coalesces a burst of clicks.
 - **The origin's model list is `breakdown[]`.** `models[]` exists but is empty; both are read so a
   change upstream does not blank the panel.
@@ -293,16 +309,18 @@ Facts the code keeps:
 bun install          # creates bun.lock; commit it
 bun run typecheck
 bun test
-bun run build        # emits dist/gui-experimental.cjs
-bun run dev          # vite build --watch: rebuilds and reloads the GUI on every change
+bun run build        # emits dist/gui/: plugin.toml, init.js and locales/
+bun run dev          # rebuilds dist/gui/ on every change
 ```
 
 Load the plugin from this folder in a global config (see Install), then open **Settings →
-Extensions → Plugins** and check that it loaded. The server part does not hot-reload; the GUI does.
+Extensions → Plugins** and check that it loaded. The server part does not hot-reload; start the app
+with `--plugin-hot` to reload the window half.
 
-The bundle is one CommonJS file built with the `gui()` preset. Modules the app provides — `effect`,
-`solid-js`, `@opencode/plugin/gui` and the rest — stay external, and the app's own components come
-from `ctx.ui`.
+The window half is one plain script, `init.js`, plus the manifest and the locales. The build bundles
+`src/psy/` and the status domain into it and leaves the modules the app provides (`@opencode/plugin`
+and `@opencode/ui`) as `require` calls. `test/gui.test.ts` runs that bundle against a fake host. It
+does not replace loading the plugin in the app, which is the only place its layout shows.
 
 The TUI part is loaded from `./src/tui.tsx`; it has no separate bundle. Run `opencode` with the
 plugin in the global config to see the footer and `/provider-status`.

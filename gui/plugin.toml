@@ -1,0 +1,21 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+# The desktop half of the plugin (Psychoscript GUI plugin, contract 1.21). `bun run build` bundles
+# `src/psy/init.ts` into `dist/gui/init.js` and copies this file and the locales next to it.
+id = "provider-status"
+name = "Provider status"
+version = "0.2.0"
+contract = "1.21"
+description = "OpenCode Go health in the composer."
+entry = "init.js"
+license = "MIT"
+homepage = "https://github.com/hamster007Github/OpenCodeStatusPlugin#readme"
+
+# Third-party plugins are default-deny: a privileged call needs its capability declared here, and the
+# user approves it when the plugin is added. `Server.RpcAsync`, which reads the server's cache, needs
+# `server-write` (the host's own error says so). The plugin only calls its own RPC, `snapshot` and
+# `refresh`, and never reaches for any other server endpoint.
+capabilities = ["server-write"]
+
+[[stores]]
+name = "prefs"
+scope = "global"
