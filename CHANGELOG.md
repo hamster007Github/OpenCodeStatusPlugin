@@ -5,6 +5,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- `@opencode/plugin` is pinned to 2.6.1, the version the plugin is now built and tested against
+  (was 2.2.5). The server part and the RPC contract compile unchanged.
+
 ## [0.1.1] - 2026-11-27
 
 ### Added

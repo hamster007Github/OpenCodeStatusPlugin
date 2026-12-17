@@ -43,7 +43,7 @@
     "prepack": "bun run build"
   },
   "dependencies": {
-    "@opencode/plugin": "2.2.5"
+    "@opencode/plugin": "2.6.1"
   },
   "peerDependencies": {
     "@opentui/core": ">=0.8.0",
