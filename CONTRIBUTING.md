@@ -18,13 +18,13 @@ its own, with a note in the README.
 bun install          # creates bun.lock; commit it
 bun run typecheck
 bun test
-bun run build        # emits dist/gui-experimental.cjs
+bun run build        # emits dist/gui/: plugin.toml, init.js and locales/
 ```
 
-For the GUI loop:
+For the window loop:
 
 ```sh
-bun run dev          # vite build --watch: every rebuild reloads the plugin's GUI
+bun run dev          # rebuilds dist/gui/ on every change; start the app with --plugin-hot
 ```
 
 The server part does not hot-reload. Change its source and reload OpenCode, or remove and re-add the
@@ -52,11 +52,12 @@ another instance with the same id, and the desktop app reports the plugin as fai
 ```text
 src/index.ts        server part: one poller, cache, RPC
 src/rpc.ts          the contract between server and windows
-src/gui.tsx         ./gui-experimental entry
-src/gui/            window setup, pill, panel, settings, store
+gui/plugin.toml     the window half's Psychoscript manifest
+src/psy/            the window half: setup, pill, panel, settings, notifications
+src/i18n.ts         English and German dictionaries
 src/tui.tsx         ./tui entry
 src/tui/            CLI controller, footer mark, detail, notifications, copy
-src/copy.ts         labels shared by the GUI and the CLI
+src/copy.ts         labels shared by the window and the CLI
 src/status/         types, fetch, normalisation, selectors, formatting, marks
 test/               tests for the status domain and the TUI controller
 ```
