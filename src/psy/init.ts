@@ -190,11 +190,14 @@ __out.half = plugin.defineWindow((ctx: any) => {
           row.detail ? ui.text(row.detail, { color: "text-weak" }) : null,
         ]),
       ).concat([
+        // The action stands apart from the status rows above it.
+        ui.divider({ w: "full" }),
         // The pill answers "is Go healthy?"; the panel answers "what exactly?". This opens it, with
         // the side region, so nobody has to find the sidebar toggle.
         // A row in the same shape as the ones above, so icon and text line up with them.
         ui.row(
           {
+            w: "full",
             gap: 8,
             align: "center",
             py: 4,
@@ -204,7 +207,12 @@ __out.half = plugin.defineWindow((ctx: any) => {
             label: t("pill.open"),
             onPress: () => ctx.services.Layout.OpenPanel(PANEL_ID),
           },
-          [ui.icon("status", { color: "icon-weak" }), ui.text(t("pill.open"), { color: "text-chrome" })],
+          [
+            ui.icon("status", { color: "text-interactive" }),
+            ui.text(t("pill.open"), { color: "text-interactive", weight: "medium" }),
+            ui.spacer({ grow: 1 }),
+            ui.icon("chevron-right", { color: "text-interactive" }),
+          ],
         ),
       ]),
     )

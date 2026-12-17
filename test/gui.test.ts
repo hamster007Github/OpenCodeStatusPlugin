@@ -69,6 +69,7 @@ const fakeUi = {
   icon: (name: string): Node => ({ kind: "icon", content: name }),
   button: (props: { text?: string; onPress?: () => void }): Node => ({ kind: "button", content: props.text, press: props.onPress }),
   divider: (): Node => ({ kind: "divider" }),
+  spacer: (): Node => ({ kind: "spacer" }),
 }
 
 interface PanelSpec {
