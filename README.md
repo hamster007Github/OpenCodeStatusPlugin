@@ -295,7 +295,7 @@ Facts the code keeps:
 - **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
   speeds degrade to `unknown` or to no value. A response that does not look like a status document
   keeps the previous cache and marks the view stale.
-- **Neither surface polls.** The window's only timer redraws the check age every 10 seconds and
+- **Neither surface polls.** The window's only timer redraws the check age every 5 seconds and
   makes no request. The window reads the cache when it starts, when the server
   reconnects and on every `changed` event (one per successful poll, so a window that missed a
   transition still catches up). The CLI reads on setup, on every `changed` event, and when its

@@ -35,7 +35,7 @@ const PANEL_ID = "status"
 /** The server polls about once a minute; a reload more often than this adds nothing. */
 const MIN_RELOAD_MS = 5000
 /** How often the window redraws its ages. Display only: no request is made. */
-const REDRAW_MS = 10_000
+const REDRAW_MS = 5000
 const TIMEOUT_SECONDS = 20
 
 // The poller lives on the app's own server, and the status is app-wide. A window connected to another
