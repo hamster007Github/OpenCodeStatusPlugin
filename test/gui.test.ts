@@ -493,13 +493,24 @@ describe("the window bundle", () => {
   test("a burst of events reloads once, and every new event type is logged once", async () => {
     const { rpc, listeners, logs } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
 
-    for (let index = 0; index < 5; index++) for (const listener of listeners) listener({ type: "plugin.provider-status" })
+    for (let index = 0; index < 5; index++) for (const listener of listeners) listener({ type: "plugin.other" })
     for (let index = 0; index < 3; index++) for (const listener of listeners) listener({ type: "session.updated" })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(rpc).toHaveLength(2)
     expect(logs.filter((line) => line.includes("session.updated"))).toHaveLength(1)
-    expect(logs.filter((line) => line.includes("plugin.provider-status"))).toHaveLength(1)
+    expect(logs.filter((line) => line.includes("plugin.other"))).toHaveLength(1)
+  })
+
+  test("an unrelated plugin event never swallows the server's own event", async () => {
+    const { rpc, listeners } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+
+    for (const listener of listeners) listener({ type: "plugin.other" })
+    for (const listener of listeners) listener({ type: "rpc.provider-status.changed" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // The initial read, the broad guess, and the exact event.
+    expect(rpc).toHaveLength(3)
   })
 
   test("declares the capability its RPC call needs, and the id the server part uses", () => {

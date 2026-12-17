@@ -150,15 +150,18 @@ __out.half = plugin.defineWindow((ctx: any) => {
     // The spelling is the host's. Accept the id in the type, a plugin or RPC event, or the id in the
     // payload, and reload at most every few seconds so a broad match cannot flood the server.
     const data = event.data ?? {}
-    const ours =
-      event.type.includes(RPC_ID) ||
-      /rpc|plugin/i.test(event.type) ||
-      [data.id, data.rpc, data.rpcId, data.plugin, data.pluginId].includes(RPC_ID)
-    if (!ours) return
+    const exact =
+      event.type.includes(RPC_ID) || [data.id, data.rpc, data.rpcId, data.plugin, data.pluginId].includes(RPC_ID)
+    const loose = /rpc|plugin/i.test(event.type)
+    if (!exact && !loose) return
 
-    const now = Date.now()
-    if (now - lastReload < MIN_RELOAD_MS) return
-    lastReload = now
+    // Only the broad guess is throttled. An unrelated plugin event must never swallow the real one,
+    // or the pill would wait for the next tick of the server's poll.
+    if (!exact) {
+      const now = Date.now()
+      if (now - lastReload < MIN_RELOAD_MS) return
+      lastReload = now
+    }
 
     void call("snapshot")
   })
