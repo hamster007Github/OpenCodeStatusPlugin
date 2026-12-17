@@ -29,6 +29,7 @@ const ui = require("@opencode/ui")
 declare const __out: { half?: unknown }
 
 const RPC_ID = "provider-status"
+const PANEL_ID = "status"
 const TIMEOUT_SECONDS = 20
 
 // The poller lives on the app's own server, and the status is app-wide. A window connected to another
@@ -117,7 +118,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
   })
 
   panel = ctx.AddPanel({
-    id: "status",
+    id: PANEL_ID,
     title: t("panel.title"),
     description: t("panel.description"),
     icon: "status",
@@ -188,7 +189,17 @@ __out.half = plugin.defineWindow((ctx: any) => {
           ui.text(row.label, { color: "text-chrome" }),
           row.detail ? ui.text(row.detail, { color: "text-weak" }) : null,
         ]),
-      ),
+      ).concat([
+        // The pill answers "is Go healthy?"; the panel answers "what exactly?". This opens it, with
+        // the side region, so nobody has to find the sidebar toggle.
+        ui.button({
+          text: t("pill.open"),
+          icon: "status",
+          variant: "ghost",
+          size: "small",
+          onPress: () => ctx.services.Layout.OpenPanel(PANEL_ID),
+        }),
+      ]),
     )
   }
 

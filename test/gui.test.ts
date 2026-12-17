@@ -58,6 +58,7 @@ function healthy(at: number) {
 interface Node {
   kind: string
   content?: string | number
+  press?: () => void
   children?: Array<Node | null | undefined>
 }
 
@@ -66,7 +67,7 @@ const fakeUi = {
   row: (_props: unknown, children: Node[]): Node => ({ kind: "row", children }),
   text: (content: string | number): Node => ({ kind: "text", content }),
   icon: (name: string): Node => ({ kind: "icon", content: name }),
-  button: (props: { text?: string }): Node => ({ kind: "text", content: props.text }),
+  button: (props: { text?: string; onPress?: () => void }): Node => ({ kind: "button", content: props.text, press: props.onPress }),
   divider: (): Node => ({ kind: "divider" }),
 }
 
@@ -78,7 +79,12 @@ interface PanelSpec {
 
 function texts(node: Node | null | undefined): string[] {
   if (!node) return []
-  return [...(node.kind === "text" ? [String(node.content)] : []), ...(node.children ?? []).flatMap(texts)]
+  return [...(node.kind === "text" || node.kind === "button" ? [String(node.content)] : []), ...(node.children ?? []).flatMap(texts)]
+}
+
+function buttons(node: Node | null | undefined): Node[] {
+  if (!node) return []
+  return [...(node.kind === "button" ? [node] : []), ...(node.children ?? []).flatMap(buttons)]
 }
 
 interface Pill {
@@ -95,6 +101,7 @@ async function mount(reply: unknown) {
   const listeners: Array<(event: { type: string }) => void> = []
   const pills: Pill[] = []
   const panels: PanelSpec[] = []
+  const opened: string[] = []
   const logs: string[] = []
   let refreshed = 0
 
@@ -113,6 +120,7 @@ async function mount(reply: unknown) {
     Store: { Value: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }) },
     I18n: { T: (key: string) => english[key] ?? key },
     System: { OpenExternal: () => undefined },
+    Layout: { OpenPanel: (id: string) => void opened.push(id) },
     Console: {
       Log: (...args: unknown[]) => void logs.push(args.join(" ")),
       Warn: (...args: unknown[]) => void logs.push(args.join(" ")),
@@ -146,7 +154,7 @@ async function mount(reply: unknown) {
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { rpc, events, listeners, pills, panels, logs, refreshed: () => refreshed }
+  return { rpc, events, listeners, pills, panels, opened, logs, refreshed: () => refreshed }
 }
 
 describe("the window bundle", () => {
@@ -155,6 +163,22 @@ describe("the window bundle", () => {
 
     expect(pills.map((pill) => pill.id)).toEqual(["status"])
     expect(rpc.map((call) => [call.id, call.method])).toEqual([["provider-status", "snapshot"]])
+  })
+
+  test("the pill menu opens the panel, in every state", async () => {
+    const props = { sessionId: "s", directory: "/" }
+
+    for (const reply of [
+      { ok: true, status: 200, json: healthy(Date.now()), text: "" },
+      { ok: false, status: 0, text: "", error: "connection refused" },
+    ]) {
+      const { pills, opened } = await mount(reply)
+      const open = buttons(pills[0]!.renderMenu!({}, props)).find((button) => button.content === english["pill.open"])
+
+      expect(open).toBeDefined()
+      open!.press!()
+      expect(opened).toEqual(["status"])
+    }
   })
 
   test("draws a panel with the service, the age of the check and the actions", async () => {
