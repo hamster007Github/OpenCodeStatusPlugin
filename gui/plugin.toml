@@ -10,9 +10,11 @@ entry = "init.js"
 license = "MIT"
 homepage = "https://github.com/hamster007Github/OpenCodeStatusPlugin#readme"
 
-# Not yet known: which capability the window needs to call the server's RPC. Third-party plugins are
-# default-deny, so the loader names the missing one in its error; add it here and record it in docs/.
-capabilities = []
+# Third-party plugins are default-deny: a privileged call needs its capability declared here, and the
+# user approves it when the plugin is added. `Server.RpcAsync`, which reads the server's cache, needs
+# `server-write` (the host's own error says so). The plugin only calls its own RPC, `snapshot` and
+# `refresh`, and never reaches for any other server endpoint.
+capabilities = ["server-write"]
 
 [[stores]]
 name = "prefs"

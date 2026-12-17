@@ -146,7 +146,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
   function renderMenu(shown: ReturnType<typeof model>) {
     if (!shown) return undefined
 
-    return ui.box(
+    // `col` stacks the rows; a `box` lays its children on top of each other.
+    return ui.col(
       { pad: 8, gap: 6 },
       shown.rows.map((row) =>
         ui.row({ gap: 8 }, [

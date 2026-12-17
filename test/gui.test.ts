@@ -62,7 +62,7 @@ interface Node {
 }
 
 const fakeUi = {
-  box: (_props: unknown, children: Node[]): Node => ({ kind: "box", children }),
+  col: (_props: unknown, children: Node[]): Node => ({ kind: "col", children }),
   row: (_props: unknown, children: Node[]): Node => ({ kind: "row", children }),
   text: (content: string | number): Node => ({ kind: "text", content }),
   icon: (name: string): Node => ({ kind: "icon", content: name }),
@@ -232,6 +232,15 @@ describe("the window bundle", () => {
     for (const listener of listeners) listener({ type: "rpc.provider-status.changed" })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(rpc).toHaveLength(2)
+  })
+
+  test("declares the capability its RPC call needs, and the id the server part uses", () => {
+    // The host refuses `Server.RpcAsync` for a plugin that does not declare `server-write`.
+    const manifest = readFileSync(join(root, "dist", "gui", "plugin.toml"), "utf8")
+
+    expect(source).toContain("RpcAsync")
+    expect(manifest).toMatch(/^capabilities\s*=\s*\[[^\]]*"server-write"/m)
+    expect(manifest).toMatch(/^id\s*=\s*"provider-status"/m)
   })
 
   test("has no timer and never fetches the status endpoint", () => {
