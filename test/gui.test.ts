@@ -54,8 +54,28 @@ function healthy(at: number) {
   }
 }
 
+/** Nodes as plain data, so a test can read what a menu would draw. */
+interface Node {
+  kind: string
+  content?: string | number
+  children?: Array<Node | null | undefined>
+}
+
+const fakeUi = {
+  box: (_props: unknown, children: Node[]): Node => ({ kind: "box", children }),
+  row: (_props: unknown, children: Node[]): Node => ({ kind: "row", children }),
+  text: (content: string | number): Node => ({ kind: "text", content }),
+  icon: (name: string): Node => ({ kind: "icon", content: name }),
+}
+
+function texts(node: Node | null | undefined): string[] {
+  if (!node) return []
+  return [...(node.kind === "text" ? [String(node.content)] : []), ...(node.children ?? []).flatMap(texts)]
+}
+
 interface Pill {
   id: string
+  renderMenu?: (view: unknown, props: { sessionId: string; directory: string }) => Node | null | undefined
   show: (props: { sessionId: string; directory: string }) =>
     | { label: string; tone?: string; title?: string; rows?: Array<{ id: string; label: string }> }
     | undefined
@@ -103,6 +123,7 @@ async function mount(reply: unknown) {
   const module: { exports: { setup?: (ctx: unknown) => void } } = { exports: {} }
   const require = (id: string) => {
     if (id === "@opencode/plugin") return { defineWindow: (setup: (ctx: unknown) => void) => ({ setup }) }
+    if (id === "@opencode/ui") return fakeUi
     throw new Error(`The app does not provide ${id}`)
   }
 
@@ -161,6 +182,16 @@ describe("the window bundle", () => {
 
     expect(shown?.rows?.map((row) => row.id)).toEqual(["empty", "checked"])
     expect(shown?.tone).not.toBe("success")
+  })
+
+  test("draws its menu with UI nodes, in every state", async () => {
+    const props = { sessionId: "s", directory: "/" }
+
+    const fresh = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    expect(texts(fresh.pills[0]!.renderMenu!({}, props))).toContain("Go")
+
+    const down = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
+    expect(texts(down.pills[0]!.renderMenu!({}, props))).toContain("connection refused")
   })
 
   test("accepts the view wrapped in an output envelope", async () => {

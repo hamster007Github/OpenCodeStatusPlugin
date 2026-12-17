@@ -19,6 +19,7 @@ import type { PrefsValue, StatusView } from "../status/types"
  * with Bun's), so the context is typed loosely here.
  */
 const plugin = require("@opencode/plugin")
+const ui = require("@opencode/ui")
 
 /**
  * The build declares `var __out = {}` before the bundle and ends it with `module.exports =
@@ -98,7 +99,14 @@ __out.half = plugin.defineWindow((ctx: any) => {
   pill = ctx.AddComposerPill({
     id: "status",
     order: 20,
-    show: () => {
+    show: () => model(),
+    // The popover is drawn from UI nodes, not from `rows`: a click then opens the same list the pill
+    // reports, in the host's own menu frame.
+    renderMenu: () => renderMenu(model()),
+  })
+
+  /** What the pill shows now, or `undefined` while there is nothing true to say. */
+  function model() {
       // Before the first answer there is nothing true to say, so the pill stays away.
       if (!view) return undefined
       if (view.snapshot === null && view.error === null) return undefined
@@ -125,8 +133,30 @@ __out.half = plugin.defineWindow((ctx: any) => {
         title: words.join(" · "),
         rows: menuRows(view, scoped, scope.services),
       }
-    },
-  })
+  }
+
+  const TOKEN: Record<string, string> = {
+    success: "status-success",
+    warning: "status-warning",
+    danger: "status-danger",
+    accent: "accent",
+  }
+
+  /** The menu's content: one line per row, its icon in the severity colour. */
+  function renderMenu(shown: ReturnType<typeof model>) {
+    if (!shown) return undefined
+
+    return ui.box(
+      { pad: 8, gap: 6 },
+      shown.rows.map((row) =>
+        ui.row({ gap: 8 }, [
+          ui.icon(row.icon, { color: TOKEN[row.tone ?? ""] ?? "icon-weak" }),
+          ui.text(row.label, { color: "text-chrome" }),
+          row.detail ? ui.text(row.detail, { color: "text-weak" }) : null,
+        ]),
+      ),
+    )
+  }
 
   /**
    * The menu always has rows, so a click always opens something. A missing answer says why, a scope the
