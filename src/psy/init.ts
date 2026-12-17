@@ -192,13 +192,20 @@ __out.half = plugin.defineWindow((ctx: any) => {
       ).concat([
         // The pill answers "is Go healthy?"; the panel answers "what exactly?". This opens it, with
         // the side region, so nobody has to find the sidebar toggle.
-        ui.button({
-          text: t("pill.open"),
-          icon: "status",
-          variant: "ghost",
-          size: "small",
-          onPress: () => ctx.services.Layout.OpenPanel(PANEL_ID),
-        }),
+        // A row in the same shape as the ones above, so icon and text line up with them.
+        ui.row(
+          {
+            gap: 8,
+            align: "center",
+            py: 4,
+            hover: "surface-hover",
+            cursor: "pointer",
+            role: "button",
+            label: t("pill.open"),
+            onPress: () => ctx.services.Layout.OpenPanel(PANEL_ID),
+          },
+          [ui.icon("status", { color: "icon-weak" }), ui.text(t("pill.open"), { color: "text-chrome" })],
+        ),
       ]),
     )
   }

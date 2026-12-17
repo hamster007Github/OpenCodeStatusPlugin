@@ -64,7 +64,7 @@ interface Node {
 
 const fakeUi = {
   col: (_props: unknown, children: Node[]): Node => ({ kind: "col", children }),
-  row: (_props: unknown, children: Node[]): Node => ({ kind: "row", children }),
+  row: (props: { onPress?: () => void }, children: Node[]): Node => ({ kind: "row", press: props.onPress, children }),
   text: (content: string | number): Node => ({ kind: "text", content }),
   icon: (name: string): Node => ({ kind: "icon", content: name }),
   button: (props: { text?: string; onPress?: () => void }): Node => ({ kind: "button", content: props.text, press: props.onPress }),
@@ -82,9 +82,10 @@ function texts(node: Node | null | undefined): string[] {
   return [...(node.kind === "text" || node.kind === "button" ? [String(node.content)] : []), ...(node.children ?? []).flatMap(texts)]
 }
 
-function buttons(node: Node | null | undefined): Node[] {
+/** Everything the user can press: a button, or a row with a press handler. */
+function pressables(node: Node | null | undefined): Node[] {
   if (!node) return []
-  return [...(node.kind === "button" ? [node] : []), ...(node.children ?? []).flatMap(buttons)]
+  return [...(node.press ? [node] : []), ...(node.children ?? []).flatMap(pressables)]
 }
 
 interface Pill {
@@ -173,7 +174,8 @@ describe("the window bundle", () => {
       { ok: false, status: 0, text: "", error: "connection refused" },
     ]) {
       const { pills, opened } = await mount(reply)
-      const open = buttons(pills[0]!.renderMenu!({}, props)).find((button) => button.content === english["pill.open"])
+      const menu = pills[0]!.renderMenu!({}, props)
+      const open = pressables(menu).find((node) => texts(node).includes(english["pill.open"]!))
 
       expect(open).toBeDefined()
       open!.press!()
