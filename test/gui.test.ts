@@ -59,6 +59,8 @@ interface Node {
   kind: string
   content?: string | number
   id?: string
+  grow?: number
+  fill?: string
   checked?: boolean
   change?: (event: { checked: boolean }) => void
   options?: Array<{ value: string; label: string }>
@@ -70,6 +72,7 @@ interface Node {
 
 const fakeUi = {
   col: (_props: unknown, children: Node[]): Node => ({ kind: "col", children }),
+  box: (props: { grow?: number; fill?: string }): Node => ({ kind: "box", grow: props.grow, fill: props.fill }),
   row: (props: { onPress?: () => void }, children: Node[]): Node => ({ kind: "row", press: props.onPress, children }),
   text: (content: string | number): Node => ({ kind: "text", content }),
   icon: (name: string): Node => ({ kind: "icon", content: name }),
@@ -337,6 +340,36 @@ describe("the window bundle", () => {
     expect(shown).toContain("Go")
     expect(shown.some((line) => line.startsWith("checked"))).toBe(true)
     expect(shown).toContain(english["panel.refresh"]!)
+  })
+
+  test("the history strip shares the panel's width instead of a fixed size per bucket", async () => {
+    const at = Date.now()
+    const view = healthy(at)
+    const snapshot = parsePayload({
+      updatedAt: at,
+      since: at,
+      stale: false,
+      status: "operational",
+      components: [{ service: "go", status: "operational", reason: "none", since: 0, models: [], breakdown: [], speed: {} }],
+      incidents: [],
+      notes: [],
+      history: Array.from({ length: 56 }, (_, index) => ({
+        start: at - (56 - index) * 3_600_000,
+        services: { go: index === 10 ? "degraded" : "operational" },
+        models: {},
+      })),
+    })
+    const { panels } = await mount({ ok: true, status: 200, json: { ...view, snapshot }, text: "" })
+
+    const walk = (node: Node | null | undefined): Node[] =>
+      node ? [...(node.kind === "box" ? [node] : []), ...(node.children ?? []).flatMap(walk)] : []
+    const bars = walk(panels[0]!.render({}, { sessionId: "s" }))
+
+    expect(bars).toHaveLength(56)
+    // Every bar takes an equal share, so the strip is as wide as the panel and never overflows it.
+    expect(bars.every((bar) => bar.grow === 1)).toBe(true)
+    // A degraded bucket never has the healthy colour.
+    expect(bars[10]!.fill).not.toBe(bars[0]!.fill)
   })
 
   test("a stale or failed panel never reads as healthy", async () => {

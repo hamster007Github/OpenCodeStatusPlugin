@@ -13,6 +13,7 @@ import type { Incident, ModelHealth, ScopedService, Speed, StatusView } from "..
 
 // `@opencode/ui` is injected so the panel can be tested without the host.
 export interface Ui {
+  box(props: object, children?: unknown[]): unknown
   col(props: object, children?: unknown[]): unknown
   row(props: object, children?: unknown[]): unknown
   text(content: string | number, props?: object): unknown
@@ -106,10 +107,14 @@ export function renderPanel(view: StatusView | undefined, d: PanelDeps) {
   const history = scoped?.history ?? []
   if (showHistory(d.options, d.prefs) && history.length > 0) {
     children.push(heading(t("panel.history")))
+    // One bar per bucket. They share the row's width (`grow`), so the strip is as wide as the panel
+    // whatever the sidebar's width, and the bars thin out instead of running over the edge.
     children.push(
       ui.row(
-        { gap: 2, opacity: stale ? 0.5 : 1 },
-        history.map((cell) => ui.icon("status", { color: color(cell.state), help: formatStamp(cell.start) ?? "" })),
+        { w: "full", gap: 2, opacity: stale ? 0.5 : 1 },
+        history.map((cell) =>
+          ui.box({ grow: 1, minW: 1, h: 18, radius: 2, fill: color(cell.state), help: formatStamp(cell.start) ?? "" }),
+        ),
       ),
     )
   }
