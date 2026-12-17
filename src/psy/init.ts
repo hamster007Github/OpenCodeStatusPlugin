@@ -78,6 +78,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
     pill?.Refresh()
   }
 
+  Console.Log(`provider-status window half set up, contract ${ctx.contract}, options ${JSON.stringify(ctx.options)}`)
   void call("snapshot")
 
   // The server emits after each successful poll. The event type's exact spelling belongs to the
@@ -116,7 +117,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
       if (stale) words.push(t("state.stale"))
 
       return {
-        label: `${brand} [${name}] ${statusMark(state, stale, lights)}`,
+        // TEMPORARY, remove before release: proves which bundle a window runs.
+        label: `${brand} [${name}] ${statusMark(state, stale, lights)} ·psy`,
         icon: "status",
         // Unknown and stale never look healthy.
         tone: stale ? "warning" : toneOf(state),
