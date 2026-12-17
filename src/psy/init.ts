@@ -4,6 +4,7 @@ import { mergeLights } from "../status/lights"
 import { statusMark, toneOf } from "../status/marks"
 import { effectiveScope, resolveOptions } from "../status/options"
 import { parseView } from "../status/parse"
+import { renderPanel } from "./panel"
 import { isStale, scopeStatus } from "../status/select"
 import type { PrefsValue, StatusView } from "../status/types"
 
@@ -41,6 +42,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   let view: StatusView | undefined
   let pill: { Refresh(): void } | undefined
+  let panel: { Refresh(): void } | undefined
+  let busy = false
 
   const unreachable = (reason: string): StatusView => ({
     fetchedAt: null,
@@ -53,6 +56,9 @@ __out.half = plugin.defineWindow((ctx: any) => {
   })
 
   const call = async (method: "snapshot" | "refresh") => {
+    busy = method === "refresh"
+    if (busy) panel?.Refresh()
+
     try {
       const res = await Server.RpcAsync(RPC_ID, method, {}, { server: APP_SERVER, timeout: TIMEOUT_SECONDS })
       // The envelope is untrusted like the document inside it: accept the view as the body, or
@@ -76,7 +82,9 @@ __out.half = plugin.defineWindow((ctx: any) => {
       }
     }
 
+    busy = false
     pill?.Refresh()
+    panel?.Refresh()
   }
 
   Console.Log(`provider-status window half set up, contract ${ctx.contract}, options ${JSON.stringify(ctx.options)}`)
@@ -94,7 +102,10 @@ __out.half = plugin.defineWindow((ctx: any) => {
     if (up) void call("snapshot")
   })
 
-  prefs.Changed.Connect(() => pill?.Refresh())
+  prefs.Changed.Connect(() => {
+    pill?.Refresh()
+    panel?.Refresh()
+  })
 
   pill = ctx.AddComposerPill({
     id: "status",
@@ -103,6 +114,29 @@ __out.half = plugin.defineWindow((ctx: any) => {
     // The popover is drawn from UI nodes, not from `rows`: a click then opens the same list the pill
     // reports, in the host's own menu frame.
     renderMenu: () => renderMenu(model()),
+  })
+
+  panel = ctx.AddPanel({
+    id: "status",
+    title: t("panel.title"),
+    description: t("panel.description"),
+    icon: "status",
+    order: 20,
+    render: () => {
+      const options = resolveOptions(ctx.options)
+      const overrides = (prefs.Get() ?? {}) as PrefsValue
+      return renderPanel(view, {
+        ui,
+        t,
+        now: () => Date.now(),
+        openPage: (url) => ctx.services.System.OpenExternal(url),
+        refresh: () => void call("refresh"),
+        busy,
+        scope: effectiveScope(options, overrides),
+        options,
+        prefs: overrides,
+      })
+    },
   })
 
   /** What the pill shows now, or `undefined` while there is nothing true to say. */
@@ -125,8 +159,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
       if (stale) words.push(t("state.stale"))
 
       return {
-        // TEMPORARY, remove before release: proves which bundle a window runs.
-        label: `${brand} [${name}] ${statusMark(state, stale, lights)} ·psy`,
+        label: `${brand} [${name}] ${statusMark(state, stale, lights)}`,
         icon: "status",
         // Unknown and stale never look healthy.
         tone: stale ? "warning" : toneOf(state),

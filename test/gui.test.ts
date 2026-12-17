@@ -66,6 +66,14 @@ const fakeUi = {
   row: (_props: unknown, children: Node[]): Node => ({ kind: "row", children }),
   text: (content: string | number): Node => ({ kind: "text", content }),
   icon: (name: string): Node => ({ kind: "icon", content: name }),
+  button: (props: { text?: string }): Node => ({ kind: "text", content: props.text }),
+  divider: (): Node => ({ kind: "divider" }),
+}
+
+interface PanelSpec {
+  id: string
+  title: string
+  render: (view: unknown, props: { sessionId: string }) => Node | null | undefined
 }
 
 function texts(node: Node | null | undefined): string[] {
@@ -86,6 +94,7 @@ async function mount(reply: unknown) {
   const events: Array<{ prefix: string; options: unknown }> = []
   const listeners: Array<(event: { type: string }) => void> = []
   const pills: Pill[] = []
+  const panels: PanelSpec[] = []
   const logs: string[] = []
   let refreshed = 0
 
@@ -103,6 +112,7 @@ async function mount(reply: unknown) {
     },
     Store: { Value: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }) },
     I18n: { T: (key: string) => english[key] ?? key },
+    System: { OpenExternal: () => undefined },
     Console: {
       Log: (...args: unknown[]) => void logs.push(args.join(" ")),
       Warn: (...args: unknown[]) => void logs.push(args.join(" ")),
@@ -118,6 +128,10 @@ async function mount(reply: unknown) {
       pills.push(spec)
       return { Refresh: () => void refreshed++ }
     },
+    AddPanel: (spec: PanelSpec) => {
+      panels.push(spec)
+      return { Refresh: () => undefined }
+    },
   }
 
   const module: { exports: { setup?: (ctx: unknown) => void } } = { exports: {} }
@@ -132,7 +146,7 @@ async function mount(reply: unknown) {
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { rpc, events, listeners, pills, logs, refreshed: () => refreshed }
+  return { rpc, events, listeners, pills, panels, logs, refreshed: () => refreshed }
 }
 
 describe("the window bundle", () => {
@@ -141,6 +155,26 @@ describe("the window bundle", () => {
 
     expect(pills.map((pill) => pill.id)).toEqual(["status"])
     expect(rpc.map((call) => [call.id, call.method])).toEqual([["provider-status", "snapshot"]])
+  })
+
+  test("draws a panel with the service, the age of the check and the actions", async () => {
+    const { panels } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const shown = texts(panels[0]!.render({}, { sessionId: "s" }))
+
+    expect(panels.map((panel) => panel.id)).toEqual(["status"])
+    expect(shown).toContain("Go")
+    expect(shown.some((line) => line.startsWith("checked"))).toBe(true)
+    expect(shown).toContain(english["panel.refresh"]!)
+  })
+
+  test("a stale or failed panel never reads as healthy", async () => {
+    const stale = await mount({ ok: true, status: 200, json: healthy(Date.now() - 3_600_000), text: "" })
+    expect(texts(stale.panels[0]!.render({}, { sessionId: "s" })).join(" ")).toContain(english["panel.stale"]!)
+
+    const down = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
+    const lines = texts(down.panels[0]!.render({}, { sessionId: "s" })).join(" ")
+    expect(lines).toContain("connection refused")
+    expect(lines).not.toContain("Operational")
   })
 
   test("reads the app's own server and listens to it, whatever server the window is on", async () => {

@@ -34,6 +34,7 @@ export const en: Record<string, string> = {
   "pill.noMatch": "not in the status feed",
 
   "panel.title": "Provider status",
+  "panel.description": "Health of OpenCode Go and the other hosted services",
   "panel.services": "Services",
   "panel.incidents": "Ongoing incidents",
   "panel.history": "Last 7 days",
@@ -128,6 +129,7 @@ export const de: Record<string, string> = {
   "pill.noMatch": "nicht im Status-Feed",
 
   "panel.title": "Anbieterstatus",
+  "panel.description": "Zustand von OpenCode Go und den anderen gehosteten Diensten",
   "panel.services": "Dienste",
   "panel.incidents": "Laufende Vorfälle",
   "panel.history": "Letzte 7 Tage",
