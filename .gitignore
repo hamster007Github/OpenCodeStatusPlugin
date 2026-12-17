@@ -29,6 +29,7 @@
 
 # The plugin itself: source, tests and the files its build needs.
 !/src/
+!/gui/
 !/test/
 !/scripts/
 !/package.json

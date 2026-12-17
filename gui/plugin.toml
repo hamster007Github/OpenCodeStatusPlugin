@@ -1,0 +1,19 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+# The desktop half of the plugin (Psychoscript GUI plugin, contract 1.21). `bun run build` bundles
+# `src/psy/init.ts` into `dist/gui/init.js` and copies this file and the locales next to it.
+id = "provider-status"
+name = "Provider status"
+version = "0.2.0"
+contract = "1.21"
+description = "OpenCode Go health in the composer."
+entry = "init.js"
+license = "MIT"
+homepage = "https://github.com/hamster007Github/OpenCodeStatusPlugin#readme"
+
+# Not yet known: which capability the window needs to call the server's RPC. Third-party plugins are
+# default-deny, so the loader names the missing one in its error; add it here and record it in docs/.
+capabilities = []
+
+[[stores]]
+name = "prefs"
+scope = "global"

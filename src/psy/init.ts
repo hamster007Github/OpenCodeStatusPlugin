@@ -1,0 +1,123 @@
+import { reasonWord, scopeLabel, serviceLabel, stateWord } from "../copy"
+import { mergeLights } from "../status/lights"
+import { statusMark, toneOf } from "../status/marks"
+import { effectiveScope, resolveOptions } from "../status/options"
+import { parseView } from "../status/parse"
+import { isStale, scopeStatus } from "../status/select"
+import type { PrefsValue, StatusView } from "../status/types"
+
+/**
+ * The window half for the Psychoscript desktop (OpenCode 2.6 and later).
+ *
+ * It is plain JavaScript once bundled: the host provides `@opencode/plugin` and runs `setup` once per
+ * window. The window only renders the server's cache. It reads it over RPC and never fetches the
+ * status endpoint, and it keeps no timer: the server's `changed` event, a reconnect and the first
+ * load are the only triggers.
+ *
+ * The host's contract types are not part of this project's tsconfig (they declare globals that clash
+ * with Bun's), so the context is typed loosely here.
+ */
+const plugin = require("@opencode/plugin")
+
+/**
+ * The build declares `var __out = {}` before the bundle and ends it with `module.exports =
+ * __out.half`. That hands the half to the host without depending on how a bundler lowers an export.
+ */
+declare const __out: { half?: unknown }
+
+const RPC_ID = "provider-status"
+const TIMEOUT_SECONDS = 20
+
+__out.half = plugin.defineWindow((ctx: any) => {
+  const { Server, Store, I18n, Console } = ctx.services
+  const t = (key: string): string => I18n.T(key)
+  const prefs = Store.Value("prefs", {})
+
+  let view: StatusView | undefined
+  let pill: { Refresh(): void } | undefined
+
+  const unreachable = (reason: string): StatusView => ({
+    fetchedAt: null,
+    checkedAt: Date.now(),
+    staleAfterSeconds: 180,
+    intervalSeconds: 60,
+    apiUrl: "",
+    snapshot: null,
+    error: reason,
+  })
+
+  const call = async (method: "snapshot" | "refresh") => {
+    try {
+      const res = await Server.RpcAsync(RPC_ID, method, {}, { timeout: TIMEOUT_SECONDS })
+      // The envelope is untrusted like the document inside it: accept the view as the body, or
+      // wrapped in `output`, and nothing else.
+      const next = res.ok ? (parseView(res.json) ?? parseView(res.json?.output)) : null
+
+      if (next) view = next
+      else if (!view || view.snapshot === null) view = unreachable(res.error ?? "the server sent no status document")
+    } catch (cause) {
+      if (!view || view.snapshot === null) {
+        view = unreachable(cause instanceof Error && cause.message ? cause.message : "the OpenCode server did not answer")
+      }
+    }
+
+    pill?.Refresh()
+  }
+
+  void call("snapshot")
+
+  // The server emits after each successful poll. The event type's exact spelling belongs to the
+  // host, so match on the RPC id instead of a fixed prefix, and log what arrives to learn it.
+  Server.OnEvent("").Connect((event: { type: string }) => {
+    if (!event.type.includes(RPC_ID)) return
+    Console.Log("provider-status event:", event.type)
+    void call("snapshot")
+  })
+
+  Server.Connected.Connect((up: boolean) => {
+    if (up) void call("snapshot")
+  })
+
+  prefs.Changed.Connect(() => pill?.Refresh())
+
+  pill = ctx.AddComposerPill({
+    id: "status",
+    order: 20,
+    show: () => {
+      // Before the first answer there is nothing true to say, so the pill stays away.
+      if (!view) return undefined
+      if (view.snapshot === null && view.error === null) return undefined
+
+      const options = resolveOptions(ctx.options)
+      const overrides = (prefs.Get() ?? {}) as PrefsValue
+      const scope = effectiveScope(options, overrides)
+      const lights = mergeLights(options.lights, overrides.lights)
+      const scoped = view.snapshot ? scopeStatus(view.snapshot, scope) : undefined
+      const stale = isStale(view, Date.now())
+      const state = scoped?.state ?? "unknown"
+      const brand = t("pill.brand")
+      const name = scopeLabel(t, scope.services)
+
+      const words = [brand, name, stateWord(t, state)]
+      if (stale) words.push(t("state.stale"))
+
+      return {
+        label: `${brand} [${name}] ${statusMark(state, stale, lights)}`,
+        icon: "status",
+        // Unknown and stale never look healthy.
+        tone: stale ? "warning" : toneOf(state),
+        title: words.join(" · "),
+        rows: (scoped?.services ?? []).map((service) => ({
+          id: service.service,
+          label: serviceLabel(t, service.service),
+          detail:
+            service.reason === "none"
+              ? stateWord(t, service.state)
+              : `${stateWord(t, service.state)} · ${reasonWord(t, service.reason)}`,
+          icon: service.state === "operational" ? "circle-check" : "status",
+          tone: toneOf(service.state),
+        })),
+      }
+    },
+  })
+})
