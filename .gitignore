@@ -35,7 +35,6 @@
 !/package.json
 !/bun.lock
 !/tsconfig.json
-!/vite.config.ts
 
 local/
 node_modules/

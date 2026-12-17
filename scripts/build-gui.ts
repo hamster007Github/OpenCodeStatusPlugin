@@ -6,7 +6,7 @@
  * to `module.exports`. `@opencode/*` stays external.
  */
 import { cp, mkdir, rm, writeFile } from "node:fs/promises"
-import { de, en } from "../src/gui/i18n"
+import { de, en } from "../src/i18n"
 
 const out = "dist/gui"
 

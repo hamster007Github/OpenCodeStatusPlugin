@@ -36,5 +36,5 @@ jobs:
       - name: Test the status domain
         run: bun test
 
-      - name: The bundle is one CommonJS file
-        run: bun -e "require('node:fs').statSync('dist/gui-experimental.cjs')"
+      - name: The window half is a manifest, one script and the locales
+        run: bun -e "for (const file of ['plugin.toml', 'init.js', 'locales/en.json', 'locales/de.json']) require('node:fs').statSync('dist/gui/' + file)"
