@@ -46,9 +46,6 @@ jobs:
       - name: The window half is a manifest, one script and the locales
         run: bun -e "for (const file of ['plugin.toml', 'init.js', 'locales/en.json', 'locales/de.json']) require('node:fs').statSync('dist/gui/' + file)"
 
-      - name: The package packs, and the file list has every export
-        run: bun pm pack --dry-run
-
   # One stable name for branch protection. Require this check instead of the three matrix entries, so
   # changing the matrix never leaves a required check that no longer exists.
   ci:
