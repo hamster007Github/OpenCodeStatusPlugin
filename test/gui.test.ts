@@ -137,6 +137,32 @@ describe("the window bundle", () => {
     expect(shown?.tone).toBe("success")
   })
 
+  test("always has a menu: the watched service, and the age of the last check", async () => {
+    const { pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const rows = pills[0]!.show({ sessionId: "s", directory: "/" })?.rows ?? []
+
+    expect(rows.map((row) => row.id)).toEqual(["go", "checked"])
+  })
+
+  test("says so when the feed has none of the watched services, instead of an empty menu", async () => {
+    const view = healthy(Date.now())
+    const feed = parsePayload({
+      updatedAt: Date.now(),
+      since: 0,
+      stale: false,
+      status: "operational",
+      components: [{ service: "free", status: "operational", reason: "none", since: 0, models: [], breakdown: [], speed: {} }],
+      incidents: [],
+      notes: [],
+      history: [],
+    })
+    const { pills } = await mount({ ok: true, status: 200, json: { ...view, snapshot: feed }, text: "" })
+    const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
+
+    expect(shown?.rows?.map((row) => row.id)).toEqual(["empty", "checked"])
+    expect(shown?.tone).not.toBe("success")
+  })
+
   test("accepts the view wrapped in an output envelope", async () => {
     const { pills } = await mount({ ok: true, status: 200, json: { output: healthy(Date.now()) }, text: "" })
 
@@ -160,7 +186,7 @@ describe("the window bundle", () => {
     expect(shown?.title).toContain("unknown")
 
     // The pill only says "unknown", so the reason is in its menu and in the plugin console.
-    expect(shown?.rows?.map((row) => row.label)).toEqual(["connection refused"])
+    expect(shown?.rows?.map((row) => row.label)[0]).toBe("connection refused")
     expect(logs.join("\n")).toContain("connection refused")
   })
 

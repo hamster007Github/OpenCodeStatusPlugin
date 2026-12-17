@@ -1,4 +1,5 @@
 import { reasonWord, scopeLabel, serviceLabel, stateWord } from "../copy"
+import { formatAge } from "../status/format"
 import { mergeLights } from "../status/lights"
 import { statusMark, toneOf } from "../status/marks"
 import { effectiveScope, resolveOptions } from "../status/options"
@@ -120,12 +121,34 @@ __out.half = plugin.defineWindow((ctx: any) => {
         // Unknown and stale never look healthy.
         tone: stale ? "warning" : toneOf(state),
         title: words.join(" · "),
-        rows: scoped
-          ? serviceRows(scoped.services)
-          : [{ id: "error", label: view.error ?? t("state.unknown"), icon: "status", tone: "warning" }],
+        rows: menuRows(view, scoped, scope.services),
       }
     },
   })
+
+  /**
+   * The menu always has rows, so a click always opens something. A missing answer says why, a scope the
+   * feed does not know says which services it looked for, and the age of the last check closes the list.
+   */
+  function menuRows(current: StatusView, scoped: ReturnType<typeof scopeStatus> | undefined, watched: readonly string[]) {
+    const rows: Array<{ id: string; label: string; detail?: string; icon: string; tone?: string }> = []
+
+    if (!scoped) {
+      rows.push({ id: "error", label: current.error ?? t("state.unknown"), icon: "status", tone: "warning" })
+    } else if (scoped.services.length === 0) {
+      rows.push({ id: "empty", label: `${watched.join(", ")} · ${t("pill.noMatch")}`, icon: "status", tone: "warning" })
+    } else {
+      rows.push(...serviceRows(scoped.services))
+    }
+
+    rows.push({
+      id: "checked",
+      label: current.fetchedAt === null ? t("panel.never") : `${t("panel.checked")} ${formatAge(Date.now() - current.fetchedAt)}`,
+      icon: "status",
+    })
+
+    return rows
+  }
 
   /** One row per watched service, with its state and reason. */
   function serviceRows(services: NonNullable<ReturnType<typeof scopeStatus>>["services"]) {

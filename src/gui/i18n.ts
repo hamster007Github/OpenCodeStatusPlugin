@@ -31,6 +31,7 @@ export const en: Record<string, string> = {
   "pill.services": "services",
   "pill.open": "Open status panel",
   "pill.details": "Details",
+  "pill.noMatch": "not in the status feed",
 
   "panel.title": "Provider status",
   "panel.services": "Services",
@@ -124,6 +125,7 @@ export const de: Record<string, string> = {
   "pill.services": "Dienste",
   "pill.open": "Statusbereich öffnen",
   "pill.details": "Details",
+  "pill.noMatch": "nicht im Status-Feed",
 
   "panel.title": "Anbieterstatus",
   "panel.services": "Dienste",
