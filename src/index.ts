@@ -119,9 +119,26 @@ export default Plugin.define({
 
     void poll(true)
 
+    // Watchdog: the timeout chain above can go quiet (a suspended host, a missed reschedule), and a
+    // window only asks again on an event, so the cache would age until someone pressed refresh. This
+    // check is independent of the chain: it restarts a poll that is overdue and aborts one that hangs.
+    const watchdog = setInterval(() => {
+      if (closed) return
+      const now = Date.now()
+      const overdue = options.intervalSeconds * 2000
+
+      if (inflight) {
+        if (now - lastAttempt > 60_000) aborter?.abort()
+        return
+      }
+      if (now - lastAttempt > overdue) void poll(true)
+    }, 30_000)
+    ;(watchdog as { unref?: () => void }).unref?.()
+
     return () => {
       closed = true
       publish = null
+      clearInterval(watchdog)
       if (timer !== undefined) clearTimeout(timer)
       timer = undefined
       aborter?.abort()
