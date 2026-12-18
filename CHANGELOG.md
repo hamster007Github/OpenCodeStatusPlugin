@@ -5,6 +5,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.2.1] - 2026-12-18
+
 ### Fixed
 
 - The server's poller restarts itself when it goes quiet, for example after the host was locked or
