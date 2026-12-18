@@ -5,6 +5,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- The server's poller restarts itself when it goes quiet, for example after the host was locked or
+  suspended: a 30-second watchdog forces a poll that is overdue and aborts one that hangs, so the pill
+  no longer stays stale until someone presses refresh.
+
 ## [0.2.0] - 2026-12-17
 
 ### Fixed
