@@ -3,7 +3,7 @@
 # `src/psy/init.ts` into `dist/gui/init.js` and copies this file and the locales next to it.
 id = "provider-status"
 name = "Provider status"
-version = "0.2.1"
+version = "0.2.2"
 contract = "1.21"
 description = "OpenCode Go health in the composer."
 entry = "init.js"
