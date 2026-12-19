@@ -5,6 +5,14 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- A window attached to a WSL (or other non-local) server no longer stays on an old status when the
+  app's own server location was cold or idle-evicted, or when a `changed` event was missed: a failed
+  cold read is retried, and the 5-second redraw tick re-reads the server's cache over RPC once a poll
+  interval plus a short grace period has passed without a refresh, backing off while reads fail. The
+  window still never fetches the status endpoint itself.
+
 ## [0.2.1] - 2026-12-18
 
 ### Fixed

@@ -126,7 +126,23 @@ interface Pill {
     | undefined
 }
 
-async function mount(reply: unknown, initialPrefs: Record<string, unknown> = {}) {
+type Reply = unknown | ((index: number) => unknown)
+
+/** A `Date` global whose `now()` follows the test clock. */
+function clockDate(now: () => number) {
+  const Real = Date
+  return new Proxy(Real, {
+    construct(_target, args) {
+      return args.length === 0 ? new Real(now()) : new (Real as unknown as new (...values: unknown[]) => Date)(...args)
+    },
+    get(target, key) {
+      if (key === "now") return now
+      return Reflect.get(target, key)
+    },
+  })
+}
+
+async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, now?: () => number) {
   const rpc: Array<{ id: string; method: string; options: Record<string, unknown> }> = []
   const events: Array<{ prefix: string; options: unknown }> = []
   const listeners: Array<(event: { type: string }) => void> = []
@@ -144,8 +160,9 @@ async function mount(reply: unknown, initialPrefs: Record<string, unknown> = {})
   const services = {
     Server: {
       RpcAsync: async (id: string, method: string, _input: unknown, options: Record<string, unknown>) => {
+        const index = rpc.length
         rpc.push({ id, method, options })
-        return reply
+        return typeof reply === "function" ? (reply as (index: number) => unknown)(index) : reply
       },
       OnEvent: (prefix: string, options: unknown) => {
         events.push({ prefix, options })
@@ -202,7 +219,13 @@ async function mount(reply: unknown, initialPrefs: Record<string, unknown> = {})
   }
 
   const fakeSetInterval = (callback: () => void) => void ticks.push(callback)
-  new Function("module", "require", "setInterval", "clearInterval", source)(module, require, fakeSetInterval, () => undefined)
+  new Function("module", "require", "setInterval", "clearInterval", "Date", source)(
+    module,
+    require,
+    fakeSetInterval,
+    () => undefined,
+    now ? clockDate(now) : Date,
+  )
   module.exports.setup!(ctx)
   // The first read is asynchronous: let it land.
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -522,7 +545,7 @@ describe("the window bundle", () => {
     expect(manifest).toMatch(/^id\s*=\s*"provider-status"/m)
   })
 
-  test("the redraw tick only redraws: no request, and the age moves on", async () => {
+  test("a fresh cache needs no request from the redraw tick", async () => {
     const { ticks, rpc, pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
     const before = rpc.length
 
@@ -533,7 +556,85 @@ describe("the window bundle", () => {
     expect(rpc).toHaveLength(before)
   })
 
-  test("has one timer, only for redrawing, and never fetches the status endpoint", () => {
+  test("retries a failed cold read on the redraw tick and recovers", async () => {
+    const at = Date.now()
+    const replies = [
+      { ok: false, status: 400, json: null, error: "rpc.unavailable", text: "RPC is unavailable: provider-status" },
+      { ok: true, status: 200, json: healthy(at), text: "" },
+    ]
+    const { rpc, ticks, pills } = await mount((index: number) => replies[index] ?? replies[1]!)
+    const props = { sessionId: "s", directory: "/" }
+
+    expect(rpc).toHaveLength(1)
+    expect(pills[0]!.show(props)?.tone).not.toBe("success")
+
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(2)
+    expect(pills[0]!.show(props)?.tone).toBe("success")
+
+    // Once the cache is loaded the tick goes back to redrawing only.
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(2)
+  })
+
+  test("re-reads the cache after a poll interval without an event, so missed events and an idle app server heal", async () => {
+    let now = Date.now()
+    const { rpc, ticks } = await mount(
+      () => ({ ok: true, status: 200, json: healthy(now), text: "" }),
+      {},
+      () => now,
+    )
+
+    expect(rpc).toHaveLength(1)
+
+    // Exactly one interval plus the grace period is not yet overdue.
+    now += 60_000 + 15_000
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(1)
+
+    now += 1
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(2)
+  })
+
+  test("backs off retries while reads keep failing, then recovers", async () => {
+    const failure = { ok: false, status: 400, json: null, error: "rpc.unavailable", text: "" }
+    const ok = { ok: true, status: 200, json: healthy(Date.now()), text: "" }
+    const replies = [failure, failure, failure, ok]
+    const { rpc, ticks } = await mount((index: number) => replies[Math.min(index, replies.length - 1)]!)
+
+    expect(rpc).toHaveLength(1)
+
+    // First failure retries on the next tick; the second skips one tick before retrying.
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(2)
+
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(2)
+
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(3)
+
+    // Third failure skips two ticks; then the next attempt succeeds.
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(3)
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(3)
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(rpc).toHaveLength(4)
+  })
+
+  test("has one timer, never fetches the status endpoint, and only reads the cache over RPC", () => {
     expect(source.match(/\bsetInterval\b/g)).toHaveLength(1)
     expect(source).not.toMatch(/\bsetTimeout\b/)
     expect(source).not.toMatch(/\bfetch\(/)

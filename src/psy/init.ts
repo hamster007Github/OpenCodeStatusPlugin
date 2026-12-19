@@ -15,8 +15,8 @@ import type { LightKey, PrefsValue, StatusView } from "../status/types"
  *
  * It is plain JavaScript once bundled: the host provides `@opencode/plugin` and runs `setup` once per
  * window. The window only renders the server's cache. It reads it over RPC and never fetches the
- * status endpoint, and it keeps no timer: the server's `changed` event, a reconnect and the first
- * load are the only triggers.
+ * status endpoint. The server's `changed` event, a reconnect, the first load and the redraw tick's
+ * quiet-cache check are the triggers; the window never polls the status feed.
  *
  * The host's contract types are not part of this project's tsconfig (they declare globals that clash
  * with Bun's), so the context is typed loosely here.
@@ -34,8 +34,12 @@ const RPC_ID = "provider-status"
 const PANEL_ID = "status"
 /** The server polls about once a minute; a reload more often than this adds nothing. */
 const MIN_RELOAD_MS = 5000
-/** How often the window redraws its ages. Display only: no request is made. */
+/** How often the window redraws its ages and checks whether its cache read has gone quiet. */
 const REDRAW_MS = 5000
+/** Extra time past one poll interval before an event-less window re-reads the server's cache. */
+const SYNC_GRACE_MS = 15000
+/** How many redraw ticks a failed read backs off, at most. */
+const MAX_BACKOFF_TICKS = 4
 const TIMEOUT_SECONDS = 20
 
 // The poller lives on the app's own server, and the status is app-wide. A window connected to another
@@ -52,6 +56,11 @@ __out.half = plugin.defineWindow((ctx: any) => {
   let panel: { Refresh(): void } | undefined
   let settings: { Refresh(): void } | undefined
   let busy = false
+  /** Local time of the last successful cache read. Zero until the first answer. */
+  let loadedAt = 0
+  /** Consecutive failed reads, and redraw ticks to skip before retrying. */
+  let failures = 0
+  let backoffTicks = 0
 
   const unreachable = (reason: string): StatusView => ({
     fetchedAt: null,
@@ -90,6 +99,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
     busy = method === "refresh"
     if (busy) panel?.Refresh()
 
+    let ok = false
     try {
       const res = await Server.RpcAsync(RPC_ID, method, {}, { server: APP_SERVER, timeout: TIMEOUT_SECONDS })
       // The envelope is untrusted like the document inside it: accept the view as the body, or
@@ -98,6 +108,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
       if (next) {
         view = next
+        loadedAt = Date.now()
+        ok = true
         announce(next)
       } else {
         // The reason belongs in the plugin console: the pill only says "unknown". Log the shape, never
@@ -115,6 +127,14 @@ __out.half = plugin.defineWindow((ctx: any) => {
       }
     }
 
+    if (ok) {
+      failures = 0
+      backoffTicks = 0
+    } else {
+      failures++
+      backoffTicks = Math.min(MAX_BACKOFF_TICKS, failures - 1)
+    }
+
     busy = false
     pill?.Refresh()
     panel?.Refresh()
@@ -126,13 +146,28 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   // The server emits after each successful poll. The event type's exact spelling belongs to the
   // host, so match on the RPC id instead of a fixed prefix, and log what arrives to learn it.
-  // The ages on screen ("checked 36 s") and the stale check are functions of the clock, so a window
-  // that waits for the next event would show a number that stopped, and a pill that never turns stale
-  // when the server goes quiet. This tick only redraws: it makes no request and reads no status.
+  // The ages on screen ("checked 36 s") and the stale check are functions of the clock, so the tick
+  // redraws them. It also heals what events cannot: a first read that failed (for example while the
+  // app's own server was still booting its location after an idle eviction, which a WSL-connected
+  // window sees because no local session keeps that location warm) is retried, and a cache that has
+  // not been refreshed for one poll interval plus a grace period is re-read once. It only reads the
+  // server's cache over RPC; it never fetches the status endpoint.
   const redraw = setInterval(() => {
     pill?.Refresh()
     panel?.Refresh()
     settings?.Refresh()
+
+    if (busy) return
+    const now = Date.now()
+    const intervalMs = Math.max(1, view?.intervalSeconds ?? 60) * 1000
+    const cold = loadedAt === 0
+    const overdue = !cold && now - loadedAt > intervalMs + SYNC_GRACE_MS
+    if (!cold && !overdue && failures === 0) return
+    if (backoffTicks > 0) {
+      backoffTicks--
+      return
+    }
+    void call("snapshot")
   }, REDRAW_MS)
   ctx.Disposing?.Connect(() => clearInterval(redraw))
 
