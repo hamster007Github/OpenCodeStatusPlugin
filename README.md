@@ -295,7 +295,9 @@ Facts the code keeps:
 - **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
   speeds degrade to `unknown` or to no value. A response that does not look like a status document
   keeps the previous cache and marks the view stale.
-- **Only the server polls the feed.** The window reads the server's cache when it starts, when the
+- **Only the server polls the feed.** The server's poller restarts itself when it goes quiet, for
+  example after the host was suspended: a 30-second watchdog forces a poll that is overdue (more
+  than twice the interval) and aborts one that hangs for over a minute. The window reads the server's cache when it starts, when the
   server reconnects, on every `changed` event (one per successful poll) and, as a fallback, from its
   one 5-second timer when the first read has not landed, a read failed, or no event has refreshed
   the cache for one poll interval plus 15 seconds; failed retries back off. That tick also redraws
@@ -361,8 +363,6 @@ post-publish checks are in [`docs/releasing.md`](https://github.com/hamster007Gi
 ## Not yet verified
 
 - [ ] A load in OpenCode Desktop on Linux or macOS
-- [ ] A load of the TUI part in the OpenCode CLI
-- [ ] A load of the published npm package in OpenCode, on any platform
 
 ## Contributing
 
