@@ -1,6 +1,6 @@
 {
   "name": "opencode-status-plugin",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "OpenCode Go provider health inside OpenCode Desktop and the CLI: a composer pill, a side panel, a settings page and a terminal footer.",
   "type": "module",
   "license": "MIT",

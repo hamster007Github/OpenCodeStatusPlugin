@@ -5,6 +5,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.2.2] - 2026-12-19
+
 ### Fixed
 
 - A window attached to a WSL (or other non-local) server no longer stays on an old status when the
