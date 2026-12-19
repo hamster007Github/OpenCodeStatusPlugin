@@ -30,7 +30,8 @@ names.
 3. **Window half** (`src/psy/`, manifest `gui/plugin.toml`, built to `dist/gui/`, the
    `./gui-experimental` entry) — a Psychoscript plugin for OpenCode Desktop 2.6 and later: the
    composer pill, the side panel, the settings page, the `provider-status.open` command and the
-   opt-in notifications. The window renders the cache it reads over RPC; it never fetches the status
+   opt-in notifications. The window renders the cache it reads over RPC (on load, reconnect,
+   `changed` events and the redraw tick's cold/overdue fallback); it never fetches the status
    endpoint itself.
 4. **Status domain** (`src/status/`) — types, fetch, normalisation, selectors. The rule that unknown
    is never operational lives here.
@@ -109,9 +110,11 @@ These describe what the plugin is; a change that breaks one is not a feature.
 - **No scraping.** The status page's HTML is never parsed. The JSON endpoint is the only source; a
   missing field is handled, not worked around by reading the page.
 - **No credentials.** The plugin never asks for an API key, a session token or a Console login.
-- **One poller per server.** The server part fetches and caches; windows render. No timer in a
-  window that fetches or polls, and no status fetch from a window. The one window timer only
-  redraws the ages on screen (every 5 s, no request).
+- **One poller per server.** The server part fetches and caches; windows render. No window fetches
+  the status endpoint and no window polls the feed on its own schedule. The window has one 5-second
+  timer: it redraws the ages on screen and, when the cache is cold, a read failed, or no refresh
+  arrived for one poll interval plus 15 seconds, re-reads the server's cache once over RPC (backing
+  off while reads fail).
 - **Never claim health the data does not support.** Unknown, stale and failed lookups are shown as
   unknown or stale, never as operational.
 - **The pill stays compact.** One line, readable without a tooltip. Detail belongs in the panel.

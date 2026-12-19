@@ -295,11 +295,17 @@ Facts the code keeps:
 - **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
   speeds degrade to `unknown` or to no value. A response that does not look like a status document
   keeps the previous cache and marks the view stale.
-- **Neither surface polls.** The window's only timer redraws the check age every 5 seconds and
-  makes no request. The window reads the cache when it starts, when the server
-  reconnects and on every `changed` event (one per successful poll, so a window that missed a
-  transition still catches up). The CLI reads on setup, on every `changed` event, and when its
-  refresh command runs. A refresh asks the server to poll; the poller coalesces a burst of clicks.
+- **Only the server polls the feed.** The server's poller restarts itself when it goes quiet, for
+  example after the host was suspended: a 30-second watchdog forces a poll that is overdue (more
+  than twice the interval) and aborts one that hangs for over a minute. The window reads the server's cache when it starts, when the
+  server reconnects, on every `changed` event (one per successful poll) and, as a fallback, from its
+  one 5-second timer when the first read has not landed, a read failed, or no event has refreshed
+  the cache for one poll interval plus 15 seconds; failed retries back off. That tick also redraws
+  the check age every 5 seconds. The fallback recovers from a missed `changed` event, a cold read
+  during a location boot, and an idle-evicted app server location that leaves a WSL-connected window
+  without events; the window never fetches the status endpoint itself. The CLI reads on setup, on
+  every `changed` event, and when its refresh command runs. A refresh asks the server to poll; the
+  poller coalesces a burst of clicks.
 - **The origin's model list is `breakdown[]`.** `models[]` exists but is empty; both are read so a
   change upstream does not blank the panel.
 
@@ -357,8 +363,6 @@ post-publish checks are in [`docs/releasing.md`](https://github.com/hamster007Gi
 ## Not yet verified
 
 - [ ] A load in OpenCode Desktop on Linux or macOS
-- [ ] A load of the TUI part in the OpenCode CLI
-- [ ] A load of the published npm package in OpenCode, on any platform
 
 ## Contributing
 
