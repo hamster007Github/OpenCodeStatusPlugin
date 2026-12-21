@@ -7,7 +7,8 @@ option are in the [README](../README.md).
 ## Overview
 
 There is no server part. The status is the same for everyone, so the desktop and the CLI each poll
-the public feed themselves, and no OpenCode server is involved.
+the public feed themselves, and no OpenCode server is involved. Why, and what it replaced:
+[ADR 0001](adr/0001-poll-in-desktop-and-cli.md).
 
 ```mermaid
 flowchart TD
