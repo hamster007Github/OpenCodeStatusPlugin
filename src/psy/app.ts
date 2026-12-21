@@ -9,6 +9,9 @@ const plugin = require("@opencode/plugin")
 
 declare const __out: { half?: unknown }
 
+/** How often the app half looks for a refresh request that `Changed` did not deliver. */
+const REFRESH_WATCH_MS = 2000
+
 /**
  * The desktop's poller: one per app process, not per window and not per server.
  *
@@ -22,7 +25,10 @@ __out.half = plugin.defineApp((ctx: any) => {
   const { Http, Store, Console } = ctx.services
   const options = resolveOptions(ctx.options)
   const cache = Store.Memory(CACHE_STORE, null) as { Set(value: StatusView | null): void }
-  const refresh = Store.Memory(REFRESH_STORE, 0) as { Changed: { Connect(callback: () => void): { Disconnect?(): void } } }
+  const refresh = Store.Memory(REFRESH_STORE, 0) as {
+    Get(): unknown
+    Changed: { Connect(callback: () => void): { Disconnect?(): void } }
+  }
 
   const fetch = async (): Promise<FetchResult> => {
     const res = await Http.FetchAsync({ url: options.apiUrl, timeout: 20, headers: { accept: "application/json" } })
@@ -50,10 +56,21 @@ __out.half = plugin.defineApp((ctx: any) => {
     },
   })
 
-  const asked = refresh.Changed.Connect(() => void poller.poll())
+  // A window asks for a poll by writing a new value to the refresh store. The host does not promise
+  // that `Changed` fires in the app half for a window's write, so a short watch compares the value as
+  // well. It reads memory and requests nothing; whichever path sees a new value first polls.
+  let lastAsked = refresh.Get()
+  const ask = (value: unknown = refresh.Get()) => {
+    if (value === lastAsked) return
+    lastAsked = value
+    void poller.poll()
+  }
+  const asked = refresh.Changed.Connect((value?: unknown) => ask(value ?? refresh.Get()))
+  const watch = setInterval(() => ask(), REFRESH_WATCH_MS)
 
   ctx.Disposing?.Connect(() => {
     asked?.Disconnect?.()
+    clearInterval(watch)
     poller.stop()
   })
 })

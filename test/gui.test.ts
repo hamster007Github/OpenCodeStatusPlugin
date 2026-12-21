@@ -657,6 +657,8 @@ async function mountApp(answers: Array<{ ok: boolean; status: number; json?: unk
     ticks,
     view: () => stores.values.get("cache") as { snapshot: unknown; error: string | null; fetchedAt: number | null } | null,
     askRefresh: (at: number) => stores.memory("refresh", 0).Set(at),
+    /** A window's write the app half sees in the value but never hears about through `Changed`. */
+    askRefreshSilently: (at: number) => void stores.values.set("refresh", at),
     dispose: () => disposing?.(),
     stopped: () => stopped,
   }
@@ -680,7 +682,26 @@ describe("the app half", () => {
     expect(requests.map((request) => request.url)).toEqual(["https://status.opencode.ai/api/status"])
     expect(view()?.snapshot).not.toBeNull()
     expect(view()?.error).toBeNull()
-    expect(ticks).toHaveLength(1)
+    // The poll interval and the refresh watch.
+    expect(ticks).toHaveLength(2)
+  })
+
+  test("its watch answers a refresh that Changed never delivered, once per request", async () => {
+    const { requests, ticks, askRefreshSilently } = await mountApp([{ ok: true, status: 200, json: feed }])
+    const watch = ticks[1]!
+
+    watch()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests).toHaveLength(1)
+
+    askRefreshSilently(Date.now())
+    watch()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests).toHaveLength(2)
+
+    watch()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests).toHaveLength(2)
   })
 
   test("polls on every interval tick and when a window asks for a refresh", async () => {
@@ -722,10 +743,10 @@ describe("the app half", () => {
     expect(view()?.snapshot).not.toBeNull()
   })
 
-  test("stops its timer when the plugin goes away", async () => {
+  test("stops its timers when the plugin goes away", async () => {
     const { dispose, stopped } = await mountApp([{ ok: true, status: 200, json: feed }])
 
     dispose()
-    expect(stopped()).toBe(1)
+    expect(stopped()).toBe(2)
   })
 })
