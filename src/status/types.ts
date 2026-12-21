@@ -70,7 +70,7 @@ export interface StatusSnapshot {
   history: HistoryBucket[]
 }
 
-/** What the window receives over RPC: the cache and its age, never a live fetch. */
+/** What a poller reports and a window reads from the `cache` store: the last good snapshot and its age. */
 export interface StatusView {
   /** When the last successful fetch happened, or `null` if there was none. */
   fetchedAt: number | null
