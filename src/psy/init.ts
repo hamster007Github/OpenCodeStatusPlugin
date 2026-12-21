@@ -163,8 +163,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
         t,
         now: () => Date.now(),
         openPage: (url) => ctx.services.System.OpenExternal(url),
-        refresh: () => void call("refresh"),
-        busy,
+        refresh,
+        busy: busy(),
         scope: effectiveScope(options, overrides),
         options,
         prefs: overrides,
@@ -201,14 +201,14 @@ __out.half = plugin.defineWindow((ctx: any) => {
         view,
         options,
         prefs: (prefs.Get() ?? {}) as PrefsValue,
-        busy,
+        busy: busy(),
         editors,
         setPrefs: savePrefs,
         setLight: (key, value) => {
           const current = ((prefs.Get() ?? {}) as PrefsValue).lights ?? {}
           savePrefs({ lights: { ...current, [key]: value } as PrefsValue["lights"] })
         },
-        refresh: () => void call("refresh"),
+        refresh,
       })
     },
   })
@@ -297,25 +297,6 @@ __out.half = plugin.defineWindow((ctx: any) => {
    */
   function menuRows(current: StatusView, scoped: ReturnType<typeof scopeStatus> | undefined, watched: readonly string[]) {
     const rows: Array<{ id: string; label: string; detail?: string; icon: string; tone?: string }> = []
-
-    // SPIKE (0.3.0): one line per live app-half copy (heartbeat younger than 30 s), and a count.
-    const now = Date.now()
-    const live = Object.entries(spike.Get() ?? {}).filter(([, copy]) => now - copy.at < 30_000)
-    rows.push({
-      id: "spike-count",
-      label: `app halves alive: ${live.length}`,
-      icon: "status",
-      tone: live.length === 1 ? "success" : "warning",
-    })
-    for (const [id, copy] of live) {
-      rows.push({
-        id: `spike-${id}`,
-        label: `${id}: ${copy.ok ? `ok, ${copy.services} services` : `failed: ${copy.error}`}`,
-        detail: `HTTP ${copy.status} · polls ${copy.polls} · up ${formatAge(now - copy.started)}`,
-        icon: "status",
-        tone: copy.ok ? "success" : "danger",
-      })
-    }
 
     if (!scoped) {
       rows.push({ id: "error", label: current.error ?? t("state.unknown"), icon: "status", tone: "warning" })

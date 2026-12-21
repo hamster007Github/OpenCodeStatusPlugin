@@ -4,10 +4,11 @@ import { join } from "node:path"
 import { parsePayload } from "../src/status/parse"
 
 /**
- * Run the real window bundle (`dist/gui/init.js`) against a fake host, the way the desktop evaluates
- * it: a script with `module` and `require`, whose `@opencode/plugin` is the host's. This catches
- * setup-time crashes and pins the invariants the window has to keep: it reads the server's cache over
- * RPC, from the app's own server, and it never fetches the status endpoint or runs a timer.
+ * Run the real desktop bundles (`dist/gui/init.js` and `dist/gui/app.js`) against a fake host, the
+ * way the desktop evaluates them: a script with `module` and `require`, whose `@opencode/plugin` is
+ * the host's. This catches setup-time crashes and pins the invariants: the app half polls with the
+ * host's HTTP client and shares its view through the in-memory store; the window only renders that
+ * view, and never fetches or calls a server.
  *
  * `dist/` is not versioned, so a clean checkout has no bundle. Build it here, and rebuild it when the
  * source is newer, so the test never passes against a stale bundle after a local edit.
@@ -30,9 +31,10 @@ if (!existsSync(bundle) || statSync(bundle).mtimeMs < Math.max(...inputs.map(new
 }
 
 const source = readFileSync(bundle, "utf8")
+const appSource = readFileSync(join(root, "dist", "gui", "app.js"), "utf8")
 const english: Record<string, string> = JSON.parse(readFileSync(join(root, "dist", "gui", "locales", "en.json"), "utf8"))
 
-/** The server's cache: the snapshot is already normalised, as the RPC returns it. */
+/** The app half's view: the snapshot is already normalised, as the poller stores it. */
 function healthy(at: number) {
   return {
     fetchedAt: at,
@@ -67,6 +69,7 @@ interface Node {
   pick?: (event: { value: string }) => void
   submit?: (event: { text: string }) => void
   press?: () => void
+  loading?: boolean
   children?: Array<Node | null | undefined>
 }
 
@@ -76,7 +79,12 @@ const fakeUi = {
   row: (props: { onPress?: () => void }, children: Node[]): Node => ({ kind: "row", press: props.onPress, children }),
   text: (content: string | number): Node => ({ kind: "text", content }),
   icon: (name: string): Node => ({ kind: "icon", content: name }),
-  button: (props: { text?: string; onPress?: () => void }): Node => ({ kind: "button", content: props.text, press: props.onPress }),
+  button: (props: { text?: string; loading?: boolean; onPress?: () => void }): Node => ({
+    kind: "button",
+    content: props.text,
+    loading: props.loading ?? false,
+    press: props.onPress,
+  }),
   divider: (): Node => ({ kind: "divider" }),
   spacer: (): Node => ({ kind: "spacer" }),
   switch: (props: { label?: string; checked: boolean; onChange?: (event: { checked: boolean }) => void }): Node => ({
@@ -126,8 +134,6 @@ interface Pill {
     | undefined
 }
 
-type Reply = unknown | ((index: number) => unknown)
-
 /** A `Date` global whose `now()` follows the test clock. */
 function clockDate(now: () => number) {
   const Real = Date
@@ -142,10 +148,52 @@ function clockDate(now: () => number) {
   })
 }
 
+/**
+ * What the app half would have put in the store for a fetch that answered `reply`: the view itself on
+ * success, and on failure a view with no snapshot and the error, as the poller writes it. `null` is
+ * an app half that has not reported yet.
+ */
+type Reply = { ok: boolean; status: number; json?: unknown; text: string; error?: string } | null
+
+function toView(reply: Reply): unknown {
+  if (reply === null) return null
+  if (reply.ok) return reply.json
+  return {
+    fetchedAt: null,
+    checkedAt: Date.now(),
+    staleAfterSeconds: 180,
+    intervalSeconds: 60,
+    apiUrl: "https://status.opencode.ai/api/status",
+    snapshot: null,
+    error: reply.error ?? `HTTP ${reply.status}`,
+  }
+}
+
+/** The host's in-memory stores: one shared copy per name, with a `Changed` signal. */
+function memoryStores() {
+  const values = new Map<string, unknown>()
+  const listeners = new Map<string, Array<() => void>>()
+  const memory = (name: string, initial: unknown) => {
+    if (!values.has(name)) values.set(name, initial)
+    return {
+      Get: () => values.get(name),
+      Set: (value: unknown) => {
+        if (values.get(name) === value) return
+        values.set(name, value)
+        for (const listener of listeners.get(name) ?? []) listener()
+      },
+      Changed: {
+        Connect: (callback: () => void) => {
+          listeners.set(name, [...(listeners.get(name) ?? []), callback])
+          return { Disconnect: () => listeners.set(name, (listeners.get(name) ?? []).filter((entry) => entry !== callback)) }
+        },
+      },
+    }
+  }
+  return { memory, values }
+}
+
 async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, now?: () => number) {
-  const rpc: Array<{ id: string; method: string; options: Record<string, unknown> }> = []
-  const events: Array<{ prefix: string; options: unknown }> = []
-  const listeners: Array<(event: { type: string }) => void> = []
   const pills: Pill[] = []
   const panels: PanelSpec[] = []
   const pages: PanelSpec[] = []
@@ -156,27 +204,17 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
   const opened: string[] = []
   const logs: string[] = []
   let refreshed = 0
+  const stores = memoryStores()
+  stores.memory("cache", null).Set(toView(reply))
 
   const services = {
-    Server: {
-      RpcAsync: async (id: string, method: string, _input: unknown, options: Record<string, unknown>) => {
-        const index = rpc.length
-        rpc.push({ id, method, options })
-        return typeof reply === "function" ? (reply as (index: number) => unknown)(index) : reply
-      },
-      OnEvent: (prefix: string, options: unknown) => {
-        events.push({ prefix, options })
-        return { Connect: (callback: (event: { type: string }) => void) => void listeners.push(callback) }
-      },
-      Connected: { Connect: () => undefined },
-    },
     Store: {
       Value: () => ({
         Get: () => stored,
         Set: (value: Record<string, unknown>) => void (stored = value),
         Changed: { Connect: () => undefined },
       }),
-      Memory: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }),
+      Memory: stores.memory,
     },
     I18n: { T: (key: string) => english[key] ?? key },
     System: { OpenExternal: () => undefined },
@@ -228,18 +266,32 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
     now ? clockDate(now) : Date,
   )
   module.exports.setup!(ctx)
-  // The first read is asynchronous: let it land.
-  await new Promise((resolve) => setTimeout(resolve, 0))
 
-  return { ticks, rpc, events, listeners, pills, panels, pages, commands, notices, saved: () => stored, opened, logs, refreshed: () => refreshed }
+  /** The app half writing a new view, as after its next poll. */
+  const publish = (next: Reply) => stores.memory("cache", null).Set(toView(next))
+
+  return {
+    ticks,
+    pills,
+    panels,
+    pages,
+    commands,
+    notices,
+    saved: () => stored,
+    opened,
+    logs,
+    refreshed: () => refreshed,
+    publish,
+    refreshAsked: () => stores.values.get("refresh"),
+  }
 }
 
 describe("the window bundle", () => {
-  test("registers one composer pill and reads the cache at setup", async () => {
-    const { rpc, pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+  test("registers one composer pill and draws the shared view at setup", async () => {
+    const { pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
 
     expect(pills.map((pill) => pill.id)).toEqual(["status"])
-    expect(rpc.map((call) => [call.id, call.method])).toEqual([["provider-status", "snapshot"]])
+    expect(pills[0]!.show({ sessionId: "s", directory: "/" })?.tone).toBe("success")
   })
 
   test("the pill menu opens the panel, in every state", async () => {
@@ -290,15 +342,14 @@ describe("the window bundle", () => {
   })
 
   test("notifies once about an outage in the watched scope, with an id the host can deduplicate", async () => {
-    const { notices, listeners } = await mount({ ok: true, status: 200, json: unhealthy("outage"), text: "" }, { notify: "degraded" })
+    const { notices, publish } = await mount({ ok: true, status: 200, json: unhealthy("outage"), text: "" }, { notify: "degraded" })
 
     expect(notices).toHaveLength(1)
     expect(notices[0]!.variant).toBe("error")
     expect(notices[0]!.id).toContain("go")
 
     // The same incident arriving again (a reload, the next poll) says nothing new.
-    listeners[0]!({ type: "provider-status.changed" })
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    publish({ ok: true, status: 200, json: { ...unhealthy("outage"), checkedAt: Date.now() + 1 }, text: "" })
     expect(notices).toHaveLength(1)
   })
 
@@ -310,7 +361,7 @@ describe("the window bundle", () => {
     expect(fine.notices).toEqual([])
   })
 
-  test("an unreachable server is not an outage and sends no notification", async () => {
+  test("a failed poll is not an outage and sends no notification", async () => {
     const { notices } = await mount({ ok: false, status: 0, text: "", error: "connection refused" }, { notify: "degraded" })
 
     expect(notices).toEqual([])
@@ -408,13 +459,6 @@ describe("the window bundle", () => {
     expect(lines).not.toContain("Operational")
   })
 
-  test("reads the app's own server and listens to it, whatever server the window is on", async () => {
-    const { rpc, events } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
-
-    for (const call of rpc) expect(call.options.server).toBe("local")
-    expect(events.map((entry) => entry.options)).toEqual([{ server: "local" }])
-  })
-
   test("shows a healthy, fresh scope as healthy", async () => {
     const { pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
     const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
@@ -459,12 +503,6 @@ describe("the window bundle", () => {
     expect(texts(down.pills[0]!.renderMenu!({}, props))).toContain("connection refused")
   })
 
-  test("accepts the view wrapped in an output envelope", async () => {
-    const { pills } = await mount({ ok: true, status: 200, json: { output: healthy(Date.now()) }, text: "" })
-
-    expect(pills[0]!.show({ sessionId: "s", directory: "/" })?.tone).toBe("success")
-  })
-
   test("never shows a stale answer as healthy", async () => {
     const { pills } = await mount({ ok: true, status: 200, json: healthy(Date.now() - 3_600_000), text: "" })
     const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
@@ -473,172 +511,221 @@ describe("the window bundle", () => {
     expect(shown?.title).toContain("stale")
   })
 
-  test("shows an unreachable server as unknown, never as operational", async () => {
-    const { pills, logs } = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
+  test("shows a failed poll as unknown, never as operational", async () => {
+    const { pills } = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
     const shown = pills[0]!.show({ sessionId: "s", directory: "/" })
 
     expect(shown).toBeDefined()
     expect(shown?.tone).not.toBe("success")
     expect(shown?.title).toContain("unknown")
 
-    // The pill only says "unknown", so the reason is in its menu and in the plugin console.
+    // The pill only says "unknown", so the reason is in its menu.
     expect(shown?.rows?.map((row) => row.label)[0]).toBe("connection refused")
-    expect(logs.join("\n")).toContain("connection refused")
   })
 
-  test("reloads on the server's event and ignores unrelated ones", async () => {
-    const { rpc, listeners } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
-    expect(rpc).toHaveLength(1)
-
-    for (const listener of listeners) listener({ type: "session.updated" })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(1)
-
-    for (const listener of listeners) listener({ type: "rpc.provider-status.changed" })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(2)
-  })
-
-  test("finds the server's event whichever way the host spells it", async () => {
-    const spellings = [
-      { type: "plugin.event", data: {} },
-      { type: "something.changed", data: { rpcId: "provider-status" } },
-      { type: "provider-status.changed" },
-    ]
-
-    for (const event of spellings) {
-      const { rpc, listeners } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
-      for (const listener of listeners) listener(event)
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(rpc).toHaveLength(2)
-    }
-  })
-
-  test("a burst of events reloads once, and every new event type is logged once", async () => {
-    const { rpc, listeners, logs } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
-
-    for (let index = 0; index < 5; index++) for (const listener of listeners) listener({ type: "plugin.other" })
-    for (let index = 0; index < 3; index++) for (const listener of listeners) listener({ type: "session.updated" })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-
-    expect(rpc).toHaveLength(2)
-    expect(logs.filter((line) => line.includes("session.updated"))).toHaveLength(1)
-    expect(logs.filter((line) => line.includes("plugin.other"))).toHaveLength(1)
-  })
-
-  test("an unrelated plugin event never swallows the server's own event", async () => {
-    const { rpc, listeners } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
-
-    for (const listener of listeners) listener({ type: "plugin.other" })
-    for (const listener of listeners) listener({ type: "rpc.provider-status.changed" })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-
-    // The initial read, the broad guess, and the exact event.
-    expect(rpc).toHaveLength(3)
-  })
-
-  test("declares the capability its RPC call needs, and the id the server part uses", () => {
-    // The host refuses `Server.RpcAsync` for a plugin that does not declare `server-write`.
-    const manifest = readFileSync(join(root, "dist", "gui", "plugin.toml"), "utf8")
-
-    expect(source).toContain("RpcAsync")
-    expect(manifest).toMatch(/^capabilities\s*=\s*\[[^\]]*"server-write"/m)
-    expect(manifest).toMatch(/^id\s*=\s*"provider-status"/m)
-  })
-
-  test("a fresh cache needs no request from the redraw tick", async () => {
-    const { ticks, rpc, pills } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
-    const before = rpc.length
-
-    expect(ticks).toHaveLength(1)
-    expect(pills).toHaveLength(1)
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(before)
-  })
-
-  test("retries a failed cold read on the redraw tick and recovers", async () => {
-    const at = Date.now()
-    const replies = [
-      { ok: false, status: 400, json: null, error: "rpc.unavailable", text: "RPC is unavailable: provider-status" },
-      { ok: true, status: 200, json: healthy(at), text: "" },
-    ]
-    const { rpc, ticks, pills } = await mount((index: number) => replies[index] ?? replies[1]!)
+  test("reads the app half's view from the shared store, and redraws when it changes", async () => {
+    const { pills, publish, refreshed } = await mount(null)
     const props = { sessionId: "s", directory: "/" }
 
-    expect(rpc).toHaveLength(1)
-    expect(pills[0]!.show(props)?.tone).not.toBe("success")
+    // Nothing true to say before the app half reports: the pill stays away.
+    expect(pills[0]!.show(props)).toBeUndefined()
 
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(2)
+    const before = refreshed()
+    publish({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    expect(refreshed()).toBeGreaterThan(before)
     expect(pills[0]!.show(props)?.tone).toBe("success")
-
-    // Once the cache is loaded the tick goes back to redrawing only.
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(2)
   })
 
-  test("re-reads the cache after a poll interval without an event, so missed events and an idle app server heal", async () => {
+  test("an untrusted store value is not a view", async () => {
+    const { pills } = await mount({ ok: true, status: 200, json: { output: healthy(Date.now()) }, text: "" })
+
+    expect(pills[0]!.show({ sessionId: "s", directory: "/" })).toBeUndefined()
+  })
+
+  test("notifies again only when a new poll arrives with a new incident", async () => {
+    const { notices, publish } = await mount({ ok: true, status: 200, json: unhealthy("outage"), text: "" }, { notify: "degraded" })
+    expect(notices).toHaveLength(1)
+
+    // The next poll with the same incident says nothing new.
+    const again = unhealthy("outage")
+    publish({ ok: true, status: 200, json: { ...again, checkedAt: Date.now() + 60_000 }, text: "" })
+    expect(notices).toHaveLength(1)
+  })
+
+  test("refresh asks the app half through the store and shows busy until the answer lands", async () => {
     let now = Date.now()
-    const { rpc, ticks } = await mount(
-      () => ({ ok: true, status: 200, json: healthy(now), text: "" }),
+    const { panels, refreshAsked, publish, ticks } = await mount(
+      { ok: true, status: 200, json: healthy(now), text: "" },
       {},
       () => now,
     )
+    const draw = () => panels[0]!.render({}, { sessionId: "s" })
+    const refresh = () => pressables(draw()).find((node) => texts(node).includes(english["panel.refresh"]!))
 
-    expect(rpc).toHaveLength(1)
+    expect(refreshAsked()).toBe(0)
+    expect(refresh()!.loading).toBe(false)
+    refresh()!.press!()
+    expect(refreshAsked()).toBe(now)
+    expect(refresh()!.loading).toBe(true)
 
-    // Exactly one interval plus the grace period is not yet overdue.
-    now += 60_000 + 15_000
+    // The answer ends the busy state.
+    publish({ ok: true, status: 200, json: healthy(now + 1), text: "" })
+    expect(refresh()!.loading).toBe(false)
+
+    // An answer that never comes ends it too, after a while.
+    refresh()!.press!()
+    now += 25_001
     ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(1)
-
-    now += 1
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(2)
+    expect(refresh()!.loading).toBe(false)
   })
 
-  test("backs off retries while reads keep failing, then recovers", async () => {
-    const failure = { ok: false, status: 400, json: null, error: "rpc.unavailable", text: "" }
-    const ok = { ok: true, status: 200, json: healthy(Date.now()), text: "" }
-    const replies = [failure, failure, failure, ok]
-    const { rpc, ticks } = await mount((index: number) => replies[Math.min(index, replies.length - 1)]!)
-
-    expect(rpc).toHaveLength(1)
-
-    // First failure retries on the next tick; the second skips one tick before retrying.
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(2)
+  test("says so when the app half never reports, instead of staying blank", async () => {
+    let now = Date.now()
+    const { pills, ticks } = await mount(null, {}, () => now)
+    const props = { sessionId: "s", directory: "/" }
 
     ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(2)
+    expect(pills[0]!.show(props)).toBeUndefined()
 
+    now += 30_001
     ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(3)
-
-    // Third failure skips two ticks; then the next attempt succeeds.
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(3)
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(3)
-    ticks[0]!()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(rpc).toHaveLength(4)
+    const shown = pills[0]!.show(props)
+    expect(shown?.tone).not.toBe("success")
+    expect(shown?.rows?.[0]?.label).toBe(english["panel.noData"])
   })
 
-  test("has one timer, never fetches the status endpoint, and only reads the cache over RPC", () => {
+  test("declares the network capability for the app half, and no server access", () => {
+    const manifest = readFileSync(join(root, "dist", "gui", "plugin.toml"), "utf8")
+
+    expect(manifest).toMatch(/^capabilities\s*=\s*\["network"\]$/m)
+    expect(manifest).toMatch(/^app\s*=\s*"app\.js"$/m)
+    expect(manifest).toMatch(/^id\s*=\s*"provider-status"/m)
+  })
+
+  test("the window has one timer, never fetches and never calls a server", () => {
     expect(source.match(/\bsetInterval\b/g)).toHaveLength(1)
     expect(source).not.toMatch(/\bsetTimeout\b/)
-    expect(source).not.toMatch(/\bfetch\(/)
+    expect(source).not.toMatch(/\bfetch\(|FetchAsync|RpcAsync|OnEvent/)
     expect(source).not.toMatch(/\bXMLHttpRequest\b|\bWebSocket\b/)
+  })
+})
+
+/** Runs the real app half (`dist/gui/app.js`) against a fake host with a scripted HTTP client. */
+async function mountApp(answers: Array<{ ok: boolean; status: number; json?: unknown; text?: string; error?: string }>) {
+  const stores = memoryStores()
+  const requests: Array<{ url: string }> = []
+  const ticks: Array<() => void> = []
+  let disposing: (() => void) | undefined
+  let stopped = 0
+
+  const ctx = {
+    id: "provider-status",
+    options: {},
+    services: {
+      Http: {
+        FetchAsync: async (request: { url: string }) => {
+          requests.push(request)
+          const answer = answers[Math.min(requests.length - 1, answers.length - 1)]!
+          return { headers: {}, text: "", ...answer }
+        },
+      },
+      Store: { Memory: stores.memory },
+      Console: { Log: () => undefined, Warn: () => undefined, Error: () => undefined },
+    },
+    Disposing: { Connect: (callback: () => void) => void (disposing = callback) },
+  }
+
+  const module: { exports: { setup?: (ctx: unknown) => void } } = { exports: {} }
+  const require = (id: string) => {
+    if (id === "@opencode/plugin") return { defineApp: (setup: (ctx: unknown) => void) => ({ setup }) }
+    throw new Error(`The app does not provide ${id}`)
+  }
+  new Function("module", "require", "setInterval", "clearInterval", appSource)(
+    module,
+    require,
+    (callback: () => void) => {
+      ticks.push(callback)
+      return ticks.length
+    },
+    () => void stopped++,
+  )
+  module.exports.setup!(ctx)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  return {
+    requests,
+    ticks,
+    view: () => stores.values.get("cache") as { snapshot: unknown; error: string | null; fetchedAt: number | null } | null,
+    askRefresh: (at: number) => stores.memory("refresh", 0).Set(at),
+    dispose: () => disposing?.(),
+    stopped: () => stopped,
+  }
+}
+
+const feed = {
+  updatedAt: Date.now(),
+  since: 0,
+  stale: false,
+  status: "operational",
+  components: [{ service: "go", status: "operational", reason: "none", since: 0, models: [], breakdown: [], speed: {} }],
+  incidents: [],
+  notes: [],
+  history: [],
+}
+
+describe("the app half", () => {
+  test("polls the feed once at start with the host's HTTP client and shares the view", async () => {
+    const { requests, view, ticks } = await mountApp([{ ok: true, status: 200, json: feed }])
+
+    expect(requests.map((request) => request.url)).toEqual(["https://status.opencode.ai/api/status"])
+    expect(view()?.snapshot).not.toBeNull()
+    expect(view()?.error).toBeNull()
+    expect(ticks).toHaveLength(1)
+  })
+
+  test("polls on every interval tick and when a window asks for a refresh", async () => {
+    const { requests, ticks, askRefresh } = await mountApp([{ ok: true, status: 200, json: feed }])
+
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests).toHaveLength(2)
+
+    askRefresh(Date.now())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(requests).toHaveLength(3)
+  })
+
+  test("a failed poll keeps the last good snapshot and records the error, never health", async () => {
+    const { ticks, view } = await mountApp([
+      { ok: true, status: 200, json: feed },
+      { ok: false, status: 503, error: "HTTP 503" },
+    ])
+    const good = view()?.fetchedAt
+
+    ticks[0]!()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(view()?.snapshot).not.toBeNull()
+    expect(view()?.fetchedAt).toBe(good!)
+    expect(view()?.error).toBe("HTTP 503")
+  })
+
+  test("a body that is not a status document is an error, not a view of health", async () => {
+    const { view } = await mountApp([{ ok: true, status: 200, json: { hello: "world" } }])
+
+    expect(view()?.snapshot).toBeNull()
+    expect(view()?.error).toContain("status document")
+  })
+
+  test("parses a JSON body the host left as text", async () => {
+    const { view } = await mountApp([{ ok: true, status: 200, text: JSON.stringify(feed) }])
+
+    expect(view()?.snapshot).not.toBeNull()
+  })
+
+  test("stops its timer when the plugin goes away", async () => {
+    const { dispose, stopped } = await mountApp([{ ok: true, status: 200, json: feed }])
+
+    dispose()
+    expect(stopped()).toBe(1)
   })
 })
