@@ -5,6 +5,7 @@ import { statusMark, toneOf } from "../status/marks"
 import { effectiveScope, resolveOptions } from "../status/options"
 import { parseView } from "../status/parse"
 import { noticeFor } from "./notify"
+import { CACHE_STORE, REFRESH_STORE } from "./stores"
 import { renderPanel } from "./panel"
 import { renderSettings } from "./settings"
 import { isStale, scopeStatus } from "../status/select"
@@ -14,9 +15,9 @@ import type { LightKey, PrefsValue, StatusView } from "../status/types"
  * The window half for the Psychoscript desktop (OpenCode 2.6 and later).
  *
  * It is plain JavaScript once bundled: the host provides `@opencode/plugin` and runs `setup` once per
- * window. The window only renders the server's cache. It reads it over RPC and never fetches the
- * status endpoint. The server's `changed` event, a reconnect, the first load and the redraw tick's
- * quiet-cache check are the triggers; the window never polls the status feed.
+ * window. The window only renders: the app half (`app.ts`) polls the feed and puts its view in the
+ * plugin's in-memory store, and every window reads that store. No server is involved, so a window
+ * connected to a WSL or remote server shows the same status as a local one.
  *
  * The host's contract types are not part of this project's tsconfig (they declare globals that clash
  * with Bun's), so the context is typed loosely here.
@@ -30,54 +31,33 @@ const ui = require("@opencode/ui")
  */
 declare const __out: { half?: unknown }
 
-const RPC_ID = "provider-status"
 const PANEL_ID = "status"
-/** The server polls about once a minute; a reload more often than this adds nothing. */
-const MIN_RELOAD_MS = 5000
-/** How often the window redraws its ages and checks whether its cache read has gone quiet. */
+/** How often the window redraws the ages on screen ("checked 36 s") and re-evaluates staleness. */
 const REDRAW_MS = 5000
-/** Extra time past one poll interval before an event-less window re-reads the server's cache. */
-const SYNC_GRACE_MS = 15000
-/** How many redraw ticks a failed read backs off, at most. */
-const MAX_BACKOFF_TICKS = 4
-const TIMEOUT_SECONDS = 20
-
-// The poller lives on the app's own server, and the status is app-wide. A window connected to another
-// server (a WSL or remote one) still reads this cache, so that server does not need the plugin.
-const APP_SERVER = "local"
+/** A refresh that the app half has not answered by then stops showing as busy. */
+const REFRESH_TIMEOUT_MS = 25000
+/** With no view from the app half by then, the window says so instead of staying blank. */
+const COLD_TIMEOUT_MS = 30000
 
 __out.half = plugin.defineWindow((ctx: any) => {
-  const { Server, Store, I18n, Console } = ctx.services
+  const { Store, I18n, Console } = ctx.services
   const t = (key: string): string => I18n.T(key)
   const prefs = Store.Value("prefs", {})
-  // SPIKE (0.3.0): what the app half saw, shared through the in-memory store.
-  const spike = Store.Memory("spike-copies", {}) as {
-    Get(): Record<string, { at: number; started: number; ok: boolean; status: number; error: string | null; services: number; polls: number }>
-    Changed: { Connect(callback: () => void): unknown }
+  const cache = Store.Memory(CACHE_STORE, null) as {
+    Get(): unknown
+    Changed: { Connect(callback: () => void): { Disconnect?(): void } }
   }
+  const refreshStore = Store.Memory(REFRESH_STORE, 0) as { Set(value: number): void }
 
   let view: StatusView | undefined
   let pill: { Refresh(): void } | undefined
   let panel: { Refresh(): void } | undefined
   let settings: { Refresh(): void } | undefined
-  let busy = false
-  /** Local time of the last successful cache read. Zero until the first answer. */
-  let loadedAt = 0
-  /** Consecutive failed reads, and redraw ticks to skip before retrying. */
-  let failures = 0
-  let backoffTicks = 0
+  /** When this window asked for a refresh that has not landed yet, or zero. */
+  let refreshingSince = 0
+  const startedAt = Date.now()
 
-  const unreachable = (reason: string): StatusView => ({
-    fetchedAt: null,
-    checkedAt: Date.now(),
-    staleAfterSeconds: 180,
-    intervalSeconds: 60,
-    apiUrl: "",
-    snapshot: null,
-    error: reason,
-  })
-
-  /** The last notice this window sent, so a reload of the same cache does not repeat it. */
+  /** The last notice this window sent, so a redraw of the same view does not repeat it. */
   let lastNotice: string | null = null
 
   /** Tells the user about a new incident in the watched scope, if they opted in. */
@@ -100,123 +80,65 @@ __out.half = plugin.defineWindow((ctx: any) => {
     }
   }
 
-  const call = async (method: "snapshot" | "refresh") => {
-    busy = method === "refresh"
-    if (busy) panel?.Refresh()
-
-    let ok = false
-    try {
-      const res = await Server.RpcAsync(RPC_ID, method, {}, { server: APP_SERVER, timeout: TIMEOUT_SECONDS })
-      // The envelope is untrusted like the document inside it: accept the view as the body, or
-      // wrapped in `output`, and nothing else.
-      const next = res.ok ? (parseView(res.json) ?? parseView(res.json?.output)) : null
-
-      if (next) {
-        view = next
-        loadedAt = Date.now()
-        ok = true
-        announce(next)
-      } else {
-        // The reason belongs in the plugin console: the pill only says "unknown". Log the shape, never
-        // the whole body.
-        Console.Warn(
-          `provider-status ${method} failed: ok=${res.ok} status=${res.status} error=${res.error ?? "-"}`,
-          `body=${String(res.text ?? "").slice(0, 200)}`,
-        )
-        if (!view || view.snapshot === null) view = unreachable(res.error ?? `the server answered ${res.status} without a status document`)
-      }
-    } catch (cause) {
-      Console.Error(`provider-status ${method} threw:`, cause instanceof Error ? cause.message : String(cause))
-      if (!view || view.snapshot === null) {
-        view = unreachable(cause instanceof Error && cause.message ? cause.message : "the OpenCode server did not answer")
-      }
-    }
-
-    if (ok) {
-      failures = 0
-      backoffTicks = 0
-    } else {
-      failures++
-      backoffTicks = Math.min(MAX_BACKOFF_TICKS, failures - 1)
-    }
-
-    busy = false
+  const redrawAll = () => {
     pill?.Refresh()
     panel?.Refresh()
     settings?.Refresh()
   }
 
+  /** Takes the app half's latest view. The store is untrusted like everything else: it is parsed. */
+  const load = () => {
+    const next = parseView(cache.Get())
+    if (next) {
+      const changed = next.checkedAt !== view?.checkedAt
+      view = next
+      if (changed) {
+        refreshingSince = 0
+        announce(next)
+      }
+    }
+    redrawAll()
+  }
+
+  /** Asks the app half for a poll now; the answer arrives as a store change. */
+  const refresh = () => {
+    refreshingSince = Date.now()
+    refreshStore.Set(refreshingSince)
+    panel?.Refresh()
+    settings?.Refresh()
+  }
+
+  const busy = () => refreshingSince !== 0
+
   Console.Log(`provider-status window half set up, contract ${ctx.contract}, options ${JSON.stringify(ctx.options)}`)
-  void call("snapshot")
+  const watching = cache.Changed.Connect(load)
+  load()
 
-  // The server emits after each successful poll. The event type's exact spelling belongs to the
-  // host, so match on the RPC id instead of a fixed prefix, and log what arrives to learn it.
-  // The ages on screen ("checked 36 s") and the stale check are functions of the clock, so the tick
-  // redraws them. It also heals what events cannot: a first read that failed (for example while the
-  // app's own server was still booting its location after an idle eviction, which a WSL-connected
-  // window sees because no local session keeps that location warm) is retried, and a cache that has
-  // not been refreshed for one poll interval plus a grace period is re-read once. It only reads the
-  // server's cache over RPC; it never fetches the status endpoint.
+  // The ages on screen and the stale check are functions of the clock, so the tick redraws them. It
+  // also ends a refresh the app half never answered, and says so when no view arrived at all. It reads
+  // nothing and fetches nothing.
   const redraw = setInterval(() => {
-    pill?.Refresh()
-    panel?.Refresh()
-    settings?.Refresh()
-
-    if (busy) return
     const now = Date.now()
-    const intervalMs = Math.max(1, view?.intervalSeconds ?? 60) * 1000
-    const cold = loadedAt === 0
-    const overdue = !cold && now - loadedAt > intervalMs + SYNC_GRACE_MS
-    if (!cold && !overdue && failures === 0) return
-    if (backoffTicks > 0) {
-      backoffTicks--
-      return
+    if (refreshingSince !== 0 && now - refreshingSince > REFRESH_TIMEOUT_MS) refreshingSince = 0
+    if (!view && now - startedAt > COLD_TIMEOUT_MS) {
+      view = {
+        fetchedAt: null,
+        checkedAt: null,
+        staleAfterSeconds: 180,
+        intervalSeconds: 60,
+        apiUrl: "",
+        snapshot: null,
+        error: t("panel.noData"),
+      }
     }
-    void call("snapshot")
+    redrawAll()
   }, REDRAW_MS)
-  ctx.Disposing?.Connect(() => clearInterval(redraw))
-
-  const seen = new Set<string>()
-  let lastReload = 0
-
-  Server.OnEvent("", { server: APP_SERVER }).Connect((event: { type: string; data?: Record<string, unknown> }) => {
-    // Learn the spelling: each distinct type is logged once, so the plugin console shows which one the
-    // server's `changed` arrives as. Capped, so a busy server cannot fill the console.
-    if (!seen.has(event.type) && seen.size < 80) {
-      seen.add(event.type)
-      Console.Log("provider-status saw event type:", event.type)
-    }
-
-    // The spelling is the host's. Accept the id in the type, a plugin or RPC event, or the id in the
-    // payload, and reload at most every few seconds so a broad match cannot flood the server.
-    const data = event.data ?? {}
-    const exact =
-      event.type.includes(RPC_ID) || [data.id, data.rpc, data.rpcId, data.plugin, data.pluginId].includes(RPC_ID)
-    const loose = /rpc|plugin/i.test(event.type)
-    if (!exact && !loose) return
-
-    // Only the broad guess is throttled. An unrelated plugin event must never swallow the real one,
-    // or the pill would wait for the next tick of the server's poll.
-    if (!exact) {
-      const now = Date.now()
-      if (now - lastReload < MIN_RELOAD_MS) return
-      lastReload = now
-    }
-
-    void call("snapshot")
+  ctx.Disposing?.Connect(() => {
+    clearInterval(redraw)
+    watching?.Disconnect?.()
   })
 
-  Server.Connected.Connect((up: boolean) => {
-    if (up) void call("snapshot")
-  })
-
-  spike.Changed.Connect(() => pill?.Refresh())
-
-  prefs.Changed.Connect(() => {
-    pill?.Refresh()
-    panel?.Refresh()
-    settings?.Refresh()
-  })
+  prefs.Changed.Connect(redrawAll)
 
   pill = ctx.AddComposerPill({
     id: "status",

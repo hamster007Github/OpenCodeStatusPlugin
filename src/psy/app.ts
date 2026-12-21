@@ -1,78 +1,57 @@
-import { parsePayload } from "../status/parse"
+import type { FetchResult } from "../status/fetch"
 import { resolveOptions } from "../status/options"
+import { createPoller } from "../status/poller"
+import type { StatusView } from "../status/types"
+import { CACHE_STORE, REFRESH_STORE } from "./stores"
 
 // The host provides its modules through `require`; the bundle must not carry them.
-declare const require: (id: string) => any
 const plugin = require("@opencode/plugin")
 
-/**
- * SPIKE (0.3.0): the app half polls the status feed itself, with the host's native HTTP client, and
- * shares what it saw with every window through the plugin's in-memory store. It answers three
- * questions in the app: does the fetch work without CORS, does the app half run (once) whichever
- * config loads the plugin, and does the desktop load the package without a server part.
- */
 declare const __out: { half?: unknown }
 
-/** One app-half copy's last poll. Every copy keeps its own entry, so live copies can be counted. */
-export interface SpikeCopy {
-  at: number
-  started: number
-  ok: boolean
-  status: number
-  error: string | null
-  services: number
-  polls: number
-}
-
-/** A heartbeat between polls, so a live copy is told apart from one that went away. */
-const BEAT_MS = 10_000
-
+/**
+ * The desktop's poller: one per app process, not per window and not per server.
+ *
+ * The status endpoint sends no CORS header, so the request goes through the host's native HTTP client
+ * (`Http.FetchAsync`, the `network` capability), never a window. The view lands in the plugin's
+ * in-memory store, which every window of this plugin reads; a window asks for a refresh by writing
+ * the refresh store. It works the same whichever server a window is connected to, because no server
+ * is involved.
+ */
 __out.half = plugin.defineApp((ctx: any) => {
   const { Http, Store, Console } = ctx.services
   const options = resolveOptions(ctx.options)
-  const me = Math.random().toString(36).slice(2, 8)
-  const started = Date.now()
-  const shared = Store.Memory("spike-copies", {}) as {
-    Get(): Record<string, SpikeCopy>
-    Set(value: Record<string, SpikeCopy>): void
-  }
+  const cache = Store.Memory(CACHE_STORE, null) as { Set(value: StatusView | null): void }
+  const refresh = Store.Memory(REFRESH_STORE, 0) as { Changed: { Connect(callback: () => void): { Disconnect?(): void } } }
 
-  let last: SpikeCopy = { at: started, started, ok: false, status: 0, error: "not polled yet", services: 0, polls: 0 }
-  const publish = () => {
-    last = { ...last, at: Date.now() }
-    shared.Set({ ...shared.Get(), [me]: last })
-  }
-  Console.Log(`provider-status app half ${me} set up, contract ${ctx.contract}`)
-  publish()
+  const fetch = async (): Promise<FetchResult> => {
+    const res = await Http.FetchAsync({ url: options.apiUrl, timeout: 20, headers: { accept: "application/json" } })
+    if (!res.ok) return { ok: false, error: res.error ?? (res.status ? `HTTP ${res.status}` : "request failed") }
 
-  const poll = async () => {
-    const polls = last.polls + 1
+    // The body is untrusted: the parser decides whether it is a status document.
+    if (res.json !== undefined) return { ok: true, payload: res.json }
     try {
-      const res = await Http.FetchAsync({ url: options.apiUrl, timeout: 20, headers: { accept: "application/json" } })
-      const parsed = res.ok ? parsePayload(res.json ?? JSON.parse(res.text)) : null
-      last = {
-        ...last,
-        polls,
-        ok: parsed !== null,
-        status: res.status,
-        error: res.ok ? (parsed ? null : "not a status document") : (res.error ?? `HTTP ${res.status}`),
-        services: parsed?.services.length ?? 0,
-      }
-    } catch (cause) {
-      last = { ...last, polls, ok: false, status: 0, error: cause instanceof Error ? cause.message : String(cause), services: 0 }
+      return { ok: true, payload: JSON.parse(res.text) }
+    } catch {
+      return { ok: false, error: "the status feed did not answer with JSON" }
     }
-    Console.Log(`provider-status app half ${me} poll ${polls}: ok=${last.ok} status=${last.status} error=${last.error ?? "-"}`)
-    publish()
   }
 
-  void poll()
-  const pollTimer = setInterval(() => void poll(), options.intervalSeconds * 1000)
-  const beatTimer = setInterval(publish, BEAT_MS)
+  const poller = createPoller({
+    fetch,
+    intervalSeconds: options.intervalSeconds,
+    staleAfterSeconds: options.staleAfterSeconds,
+    apiUrl: options.apiUrl,
+    onView: (view) => {
+      if (view.error) Console.Warn("provider-status poll failed:", view.error)
+      cache.Set(view)
+    },
+  })
+
+  const asked = refresh.Changed.Connect(() => void poller.poll())
+
   ctx.Disposing?.Connect(() => {
-    clearInterval(pollTimer)
-    clearInterval(beatTimer)
-    const rest = { ...shared.Get() }
-    delete rest[me]
-    shared.Set(rest)
+    asked?.Disconnect?.()
+    poller.stop()
   })
 })
