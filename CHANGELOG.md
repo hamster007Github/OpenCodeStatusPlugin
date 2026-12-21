@@ -5,6 +5,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Changed
+
+- The agent's project permissions are a deny-list instead of an allow-list: shell, read and edit are
+  allowed by default, and destructive commands, dependency changes and the status page's HTML are the
+  exceptions. Remote git and publishing stay denied as policies. Development tooling only; the
+  published package is unchanged.
+
 ## [0.2.2] - 2026-12-19
 
 ### Fixed
