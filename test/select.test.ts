@@ -130,6 +130,12 @@ describe("isStale", () => {
     ).toBe(true)
   })
 
+  test("a failed check that started in the same millisecond the good fetch ended is stale", () => {
+    expect(
+      isStale(view({ fetchedAt: 1_700_000_000_000, checkedAt: 1_700_000_000_000, error: "timed out" }), 1_700_000_000_000),
+    ).toBe(true)
+  })
+
   test("no snapshot is stale", () => {
     expect(isStale(view({ snapshot: null, fetchedAt: null }), 1)).toBe(true)
   })

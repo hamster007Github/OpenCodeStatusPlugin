@@ -25,7 +25,8 @@ body:
         - Side panel
         - Settings page
         - Command or shortcut
-        - Server part or RPC
+        - CLI footer or /provider-status
+        - Polling or status data
     validations:
       required: true
 

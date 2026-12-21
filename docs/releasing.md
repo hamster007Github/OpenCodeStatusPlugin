@@ -94,11 +94,9 @@ Finally, prove that OpenCode loads the published package — the registry servin
 thing:
 
 1. Add `"opencode-status-plugin"` to the **global** `opencode.jsonc`.
-2. Restart OpenCode and check the pill in a session, `/provider-status` in the CLI, and the footer
-   mark.
-3. `opencode api --standalone post /api/rpc/provider-status/snapshot --data "{}"`:
-   `rpc.invalid_input … Expected object` means the plugin loaded and registered its RPC; the body is
-   deliberately incomplete. `rpc.unavailable` means it did not load — check the server log.
+2. Restart OpenCode and check the pill in a session on the local server **and** in a session on a
+   WSL or remote server, `/provider-status` in the CLI, and the footer mark. The package has no server
+   part, so there is no RPC to probe: the pill and the footer are the check.
 
 ## Appendix: install the tarball without publishing
 
@@ -111,10 +109,8 @@ bun init -y
 bun add ../../opencode-status-plugin-x.y.z.tgz
 
 # every export resolves from the installed copy
-bun -e "const p = require('opencode-status-plugin'); console.log(p.default.id)"
 bun -e "console.log(require.resolve('opencode-status-plugin/gui-experimental'))"
 bun -e "console.log(require.resolve('opencode-status-plugin/tui'))"
-bun -e "console.log(require('opencode-status-plugin/rpc').ProviderStatus.id)"
 ```
 
 Then let OpenCode load it from that directory:
@@ -125,5 +121,5 @@ Then let OpenCode load it from that directory:
 ```
 
 The manual **Publish** workflow repeats this check: it packs the tarball, installs it into a temp
-directory on the runner, and asserts that the server, RPC, TUI and GUI exports resolve before it
-publishes.
+directory on the runner, and asserts that the TUI and GUI exports resolve, with `init.js`, `app.js` and the locales
+beside the manifest, before it publishes.

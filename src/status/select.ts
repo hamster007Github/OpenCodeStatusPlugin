@@ -67,6 +67,8 @@ export function scopeStatus(snapshot: StatusSnapshot, scope: Scope): ScopedStatu
 export function isStale(view: StatusView, now: number): boolean {
   if (view.snapshot === null || view.fetchedAt === null) return true
   if (view.snapshot.stale) return true
-  if (view.error !== null && view.checkedAt !== null && view.fetchedAt < view.checkedAt) return true
+  // The poller clears `error` on every good fetch, so an error means the last attempt failed. No
+  // timestamp comparison: a failed attempt can start in the same millisecond the good one ended.
+  if (view.error !== null) return true
   return now - view.fetchedAt > view.staleAfterSeconds * 1000
 }

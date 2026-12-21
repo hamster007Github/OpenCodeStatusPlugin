@@ -9,7 +9,7 @@
 export type State = "operational" | "degraded" | "outage" | "unknown"
 
 /** Why a service or model is not operational. `unknown` means unreadable. */
-export type Reason = "none" | "errors" | "upstream" | "latency" | "availability" | "unknown"
+export type Reason = "none" | "errors" | "upstream" | "latency" | "availability" | "monitoring" | "unknown"
 
 /** Median timings over the last five minutes. A field is `null` when unreported. */
 export interface Speed {
@@ -70,7 +70,7 @@ export interface StatusSnapshot {
   history: HistoryBucket[]
 }
 
-/** What the window receives over RPC: the cache and its age, never a live fetch. */
+/** What a poller reports and a window reads from the `cache` store: the last good snapshot and its age. */
 export interface StatusView {
   /** When the last successful fetch happened, or `null` if there was none. */
   fetchedAt: number | null

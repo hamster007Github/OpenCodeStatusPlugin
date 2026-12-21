@@ -4,7 +4,7 @@
 
   // The plugin is loaded from the **global** config, which is also what makes its GUI reach every
   // window. Do not list it here as well: the same location would load two instances with the same
-  // plugin id and collide on commands, panel keys, stored keys and the RPC id.
+  // plugin id and collide on commands, panel keys and stored keys.
   // "plugins": [{ "package": "./", "options": { "services": ["go"] } }],
 
   // Deny-list policy: work is allowed by default and the exceptions are listed. Rules are ordered;

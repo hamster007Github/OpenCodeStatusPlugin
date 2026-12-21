@@ -1,20 +1,25 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 # The desktop half of the plugin (Psychoscript GUI plugin, contract 1.21). `bun run build` bundles
-# `src/psy/init.ts` into `dist/gui/init.js` and copies this file and the locales next to it.
+# `src/psy/init.ts` into `dist/gui/init.js` and `src/psy/app.ts` into `dist/gui/app.js`, and copies
+# this file and the locales next to them.
 id = "provider-status"
 name = "Provider status"
 version = "0.2.2"
 contract = "1.21"
 description = "OpenCode Go health in the composer."
+# One window half per window: the pill, the panel, the settings page. It only renders.
 entry = "init.js"
+# One app half per desktop process: the poller. It shares its view with every window through the
+# plugin's in-memory store (`cache`); a window asks for a poll now through `refresh`.
+app = "app.js"
 license = "MIT"
 homepage = "https://github.com/hamster007Github/OpenCodeStatusPlugin#readme"
 
 # Third-party plugins are default-deny: a privileged call needs its capability declared here, and the
-# user approves it when the plugin is added. `Server.RpcAsync`, which reads the server's cache, needs
-# `server-write` (the host's own error says so). The plugin only calls its own RPC, `snapshot` and
-# `refresh`, and never reaches for any other server endpoint.
-capabilities = ["server-write"]
+# user approves it when the plugin is added. `network` lets the app half fetch the public status feed
+# (`https://status.opencode.ai/api/status`, or the `apiUrl` option) with `Http.FetchAsync`; it sends
+# no credentials and reaches for nothing else. No server is called, so `server-write` is not needed.
+capabilities = ["network"]
 
 [[stores]]
 name = "prefs"

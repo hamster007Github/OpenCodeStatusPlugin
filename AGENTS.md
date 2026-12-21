@@ -15,32 +15,34 @@ issues, the README, `docs/` and this file are English.
 
 This file is the contract for anyone working here: the components, the invariants, the agent's
 permissions and how a change is verified. It does not restate OpenCode itself — for plugin package
-layout, the GUI SDK, RPC, hooks and the server part, use the global `opencode` skill and the V2 docs it
-names.
+layout, the GUI SDK and hooks, use the global `opencode` skill and the V2 docs it names.
 
 ### Components
 
-1. **Server part** (`src/index.ts`) — one poller per OpenCode server: fetch
-   `https://status.opencode.ai/api/status`, validate, normalise, cache the last good snapshot with
-   its fetch time, and expose it over RPC (`snapshot`, `refresh`). Emit an event after each
-   successful poll, so a window can refresh its copy of the cache. Respect `ctx.options` and clean up
-   the timer. The cache stays independent of the watched scope, because the settings store can change
-   the scope without reloading the server; the shared selector applies it, including for the event.
-2. **RPC contract** (`src/rpc.ts`) — the only shape both sides share.
-3. **Window half** (`src/psy/`, manifest `gui/plugin.toml`, built to `dist/gui/`, the
+1. **App half** (`src/psy/app.ts`, built to `dist/gui/app.js`) — the desktop's poller, one per
+   desktop process: fetch `https://status.opencode.ai/api/status` with the host's HTTP client
+   (`Http.FetchAsync`, the `network` capability), validate, normalise, keep the last good snapshot
+   with its fetch time, and write the view to the plugin's in-memory store (`cache`). A window asks
+   for a poll now by writing the `refresh` store. Respect `ctx.options` and stop the timer on
+   dispose. The view stays independent of the watched scope, because the settings store can change
+   the scope without a reload; the shared selector applies it.
+2. **Window half** (`src/psy/`, manifest `gui/plugin.toml`, built to `dist/gui/`, the
    `./gui-experimental` entry) — a Psychoscript plugin for OpenCode Desktop 2.6 and later: the
    composer pill, the side panel, the settings page, the `provider-status.open` command and the
-   opt-in notifications. The window renders the cache it reads over RPC (on load, reconnect,
-   `changed` events and the redraw tick's cold/overdue fallback); it never fetches the status
-   endpoint itself.
-4. **Status domain** (`src/status/`) — types, fetch, normalisation, selectors. The rule that unknown
-   is never operational lives here.
-5. **Live API contract check** (`scripts/api-contract.ts`, not shipped) — a separate scheduled tool
+   opt-in notifications. The window renders the view it reads from the `cache` store and redraws
+   when it changes; it never fetches the status endpoint and never calls a server.
+3. **Status domain** (`src/status/`) — types, fetch, normalisation, selectors and the shared poller
+   (`poller.ts`) that the app half and the TUI part both run. The rule that unknown is never
+   operational lives here.
+4. **Live API contract check** (`scripts/api-contract.ts`, not shipped) — a separate scheduled tool
    that feeds the live payload through the real fetch, parser and scope selector. It reports an
    unreachable endpoint as inconclusive and fails only when the payload breaks the contract.
-6. **TUI part** (`src/tui.tsx`, the `./tui` entry) — the CLI footer mark and the `/provider-status`
-   service and model list. It is fed by the same server cache over RPC and never fetches the status
-   endpoint itself.
+5. **TUI part** (`src/tui.tsx`, the `./tui` entry) — the CLI footer mark and the `/provider-status`
+   service and model list. It runs the shared poller in the CLI process with the runtime's `fetch`.
+
+There is no server part. The status is the same for everyone, so it does not depend on which
+OpenCode server a session runs on: the desktop and the CLI each poll the public feed themselves, and
+a window connected to a WSL or remote server shows the same status as a local one.
 
 ### Presentation rules
 
@@ -50,9 +52,9 @@ Whoever changes what the plugin shows owns these decisions, and can defend them:
   panel answers "what exactly is wrong, since when, and which model?". Do not duplicate detail
   between them.
 - **Which information is worth showing.** Overall state, per-service state, per-model state, the
-  reason (`errors`, `upstream`, `latency`, `availability`), time to first token and tokens per
-  second, ongoing incidents with their latest update, the 7-day history, and the age of the last
-  check. Cut what does not change a decision.
+  reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), time to first token and
+  tokens per second, ongoing incidents with their latest update, the 7-day history, and the age of
+  the last check. Cut what does not change a decision.
 - **How severity reads at a glance.** One colour scale used consistently; unknown and stale never
   look healthy.
 - **When the plugin may interrupt.** Notifications are opt-in, deduplicated across windows, and
@@ -68,8 +70,9 @@ that is always right beats a dashboard that is always in the way.
 ## The status feed
 
 `https://status.opencode.ai/api/status` is the JSON snapshot behind <https://status.opencode.ai>:
-public, no key, `Cache-Control: public, max-age=15`, and no CORS header. Only the server part fetches
-it.
+public, no key, `Cache-Control: public, max-age=15`, and no CORS header. The desktop's app half
+fetches it with the host's native HTTP client and the CLI with its runtime's `fetch`; a window never
+fetches it.
 
 The field table, the service and reason enumerations, the speed units and the staleness rules live in
 [`docs/status-feed.md`](docs/status-feed.md). The parser and the contract check implement that file,
@@ -83,25 +86,24 @@ never `operational`.
 - From OpenCode Desktop 2.6 a window plugin is a Psychoscript plugin: a `plugin.toml` manifest plus
   plain JavaScript. The 2.2 GUI API (Solid, `@opencode/plugin/gui`, a CommonJS bundle) is gone, and
   a package that only ships it loads nothing in the window.
-- The desktop app reads plugins only from `opencode.json(c)`, and a plugin's window half reaches
-  every window only when it is configured in the global config. The TUI loads the TUI parts of the
-  plugins its server loads; a package with only a TUI part goes in `cli.json`, which this package
-  does not need because it has a server part. A TUI part must be enabled in the Plugins dialog of
-  the CLI before its footer and command appear.
-- `./gui-experimental` is `dist/gui/plugin.toml` with `init.js` and `locales/` beside it, built by
-  `scripts/build-gui.ts`. `init.js` is one plain script: the status domain is bundled in, the
-  modules the app provides (`@opencode/plugin`, `@opencode/ui`) stay `require` calls.
-- The manifest id is `provider-status`, the server part's `id`, and it prefixes commands, panel keys
-  and stored keys. Ids in the `opencode` namespace and the app's own plugin ids are reserved. The
-  TUI part declares its own id (`provider-status-tui`) and namespaces its commands the same way.
-- The window half is default-deny. It declares `server-write`, which the app requires for
-  `Server.RpcAsync`, and nothing else. A new capability needs a reason a user can read, and
-  appears in the README's permission section and the CHANGELOG in the same change.
-- Window `setup` runs per window and is synchronous. The app's own server holds the cache, so the
-  window targets `server: "local"` for its RPC calls and events, whatever server the window is
-  connected to.
-- The status endpoint has no CORS header, so only the server part (Node) may fetch it. A window
-  reads the server's cache over RPC.
+- The desktop app reads plugins only from `opencode.json(c)`. The TUI loads the TUI part from the
+  same entry, with no server part needed, and it must be enabled in the Plugins dialog of the CLI
+  before its footer and command appear.
+- A plugin configured on the app's own server is a local plugin; one configured only on a WSL or
+  remote server reaches the desktop as a remote plugin. Both get their own app half and their own
+  in-memory store, and each window reads the copy it was loaded with, so the status works whichever
+  config carries the plugin. With both configured, the desktop polls once per copy.
+- `./gui-experimental` is `dist/gui/plugin.toml` with `init.js`, `app.js` and `locales/` beside it,
+  built by `scripts/build-gui.ts`. Each script is one plain bundle: the status domain is bundled in,
+  the modules the app provides (`@opencode/plugin`, `@opencode/ui`) stay `require` calls.
+- The manifest id is `provider-status`, and it prefixes commands, panel keys and stored keys. Ids in
+  the `opencode` namespace and the app's own plugin ids are reserved. The TUI part declares its own
+  id (`provider-status-tui`) and namespaces its commands the same way.
+- The desktop half is default-deny. It declares `network`, which the app half needs for
+  `Http.FetchAsync`, and nothing else. A new capability needs a reason a user can read, and appears
+  in the README's permission section and the CHANGELOG in the same change.
+- Window `setup` runs per window and is synchronous; the app half's `setup` runs once per process,
+  before any window. They share data only through the plugin's `Store`.
 
 ## Product invariants
 
@@ -110,11 +112,10 @@ These describe what the plugin is; a change that breaks one is not a feature.
 - **No scraping.** The status page's HTML is never parsed. The JSON endpoint is the only source; a
   missing field is handled, not worked around by reading the page.
 - **No credentials.** The plugin never asks for an API key, a session token or a Console login.
-- **One poller per server.** The server part fetches and caches; windows render. No window fetches
-  the status endpoint and no window polls the feed on its own schedule. The window has one 5-second
-  timer: it redraws the ages on screen and, when the cache is cold, a read failed, or no refresh
-  arrived for one poll interval plus 15 seconds, re-reads the server's cache once over RPC (backing
-  off while reads fail).
+- **One poller per process.** The desktop's app half and each CLI poll; windows render. No window
+  fetches the status endpoint, calls a server or polls on its own schedule. The window has one
+  5-second timer: it redraws the ages on screen, ends a refresh the app half never answered, and
+  after 30 seconds without any view says so instead of staying blank. It makes no request.
 - **Never claim health the data does not support.** Unknown, stale and failed lookups are shown as
   unknown or stale, never as operational.
 - **The pill stays compact.** One line, readable without a tooltip. Detail belongs in the panel.
@@ -179,16 +180,17 @@ A deny-list: work is allowed by default and the exceptions are listed. The syste
 ## Verification checklist
 
 - `bun run typecheck` and `bun run build` pass, and the build emits `dist/gui/plugin.toml`,
-  `dist/gui/init.js` and `dist/gui/locales/`.
+  `dist/gui/init.js`, `dist/gui/app.js` and `dist/gui/locales/`.
 - `bun test` passes; the domain tests need no network.
 - `bun run check:api` against the live endpoint is green or inconclusive; a contract failure means
   the feed changed, and [`docs/status-feed.md`](docs/status-feed.md), the parser or the contract needs
   attention. It is not part of pull request CI, so an outage or a network problem never blocks a
   change.
 - CI verifies typecheck, tests and build on Ubuntu, Windows and macOS.
-- The plugin loads in **Settings → Extensions → Plugins**, the desktop asks for the `server-write`
-  permission, and the pill appears in a session. Its menu opens the panel, the panel and the
-  settings page draw, and the check age moves on after a minute without a user action.
+- The plugin loads in **Settings → Extensions → Plugins**, the desktop asks for the `network`
+  permission, and the pill appears in a session on the local server **and** in a session on a WSL or
+  remote server. Its menu opens the panel, the panel and the settings page draw, and the check age
+  moves on after a minute without a user action.
 - The TUI loads in `opencode`: the footer mark appears, `/provider-status` lists services and models,
   and `tuiHomeFooter`, `tuiPromptFooter` and `tuiNotify` behave as configured.
 - A fetch against the live endpoint returns a snapshot whose services and models match the watched
@@ -200,6 +202,7 @@ A deny-list: work is allowed by default and the exceptions are listed. The syste
 
 | Topic | File |
 | --- | --- |
+| Data flow, refresh path, local and remote copies, source map | [`docs/architecture.md`](docs/architecture.md) |
 | Feed contract: fields, enums, units, staleness | [`docs/status-feed.md`](docs/status-feed.md) |
 | Version bump, staging, trusted publishing, tarball test | [`docs/releasing.md`](docs/releasing.md) |
 | User-facing behaviour and every option | [`README.md`](README.md) |

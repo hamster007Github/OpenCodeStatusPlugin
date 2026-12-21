@@ -13,10 +13,11 @@ export const en: Record<string, string> = {
   "state.stale": "stale",
 
   "reason.none": "no issue",
-  "reason.errors": "errors",
+  "reason.errors": "error rate",
   "reason.upstream": "upstream",
   "reason.latency": "latency",
   "reason.availability": "availability",
+  "reason.monitoring": "monitoring",
   "reason.unknown": "unknown reason",
 
   "service.console": "Console API",
@@ -108,10 +109,11 @@ export const de: Record<string, string> = {
   "state.stale": "veraltet",
 
   "reason.none": "kein Problem",
-  "reason.errors": "Fehler",
+  "reason.errors": "Fehlerrate",
   "reason.upstream": "Upstream",
   "reason.latency": "Latenz",
   "reason.availability": "Verfügbarkeit",
+  "reason.monitoring": "wird beobachtet",
   "reason.unknown": "unbekannter Grund",
 
   "service.console": "Console-API",

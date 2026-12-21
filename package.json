@@ -22,8 +22,6 @@
     "tui"
   ],
   "exports": {
-    ".": "./src/index.ts",
-    "./rpc": "./src/rpc.ts",
     "./tui": "./src/tui.tsx",
     "./gui-experimental": "./dist/gui/plugin.toml"
   },

@@ -12,7 +12,7 @@ import type {
 } from "./types"
 
 const STATES: readonly string[] = ["operational", "degraded", "outage", "unknown"]
-const REASONS: readonly string[] = ["none", "errors", "upstream", "latency", "availability", "unknown"]
+const REASONS: readonly string[] = ["none", "errors", "upstream", "latency", "availability", "monitoring", "unknown"]
 
 // The payload is untrusted, so nothing below grows without a bound.
 const MAX_SERVICES = 32
@@ -243,7 +243,7 @@ function asSnapshotIncident(value: unknown): Incident | null {
 }
 
 /**
- * Validate a snapshot that already has the normalised shape, as the RPC returns it.
+ * Validate a snapshot that already has the normalised shape, as the app half stores it.
  *
  * The window must not run the upstream parser on it: `parsePayload` expects `components[]` and
  * `status`, so it would reject a valid cache and leave the panel empty.
@@ -334,7 +334,7 @@ export function parsePayload(input: unknown): StatusSnapshot | null {
 }
 
 /**
- * Narrow an RPC result. The server already normalised the payload, but the
+ * Narrow the view read from the `cache` store. The app half already normalised the payload, but the
  * window still treats what it receives as data, not as truth.
  */
 export function parseView(input: unknown): StatusView | null {

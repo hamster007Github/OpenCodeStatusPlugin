@@ -1,9 +1,9 @@
 /**
- * The only place the plugin talks to the network.
+ * The CLI's request to the status feed, with the runtime's `fetch`.
  *
- * The status endpoint sends no CORS header, so this runs in the server part
- * (Node) and never in a window. No credentials are sent, and no HTML is read:
- * the JSON endpoint is the only source.
+ * The desktop's app half sends the same request with the host's HTTP client (`src/psy/app.ts`); the
+ * endpoint sends no CORS header, so a window never sends it. No credentials are sent, and no HTML
+ * is read: the JSON endpoint is the only source.
  */
 
 export type FetchResult = { ok: true; payload: unknown } | { ok: false; error: string }

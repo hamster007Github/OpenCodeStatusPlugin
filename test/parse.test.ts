@@ -132,7 +132,7 @@ describe("parsePayload", () => {
 })
 
 describe("parseView", () => {
-  test("keeps a snapshot that is already normalised, as the RPC returns it", () => {
+  test("keeps a snapshot that is already normalised, as the app half stores it", () => {
     const snapshot = parsePayload(payload)
     const view = parseView({
       fetchedAt: 10,
@@ -148,7 +148,7 @@ describe("parseView", () => {
     expect(view?.snapshot?.services.map((service) => service.service)).toEqual(["go", "free"])
     expect(view?.snapshot?.history).toHaveLength(2)
   })
-  test("narrows the RPC view and degrades a broken snapshot", () => {
+  test("narrows the stored view and degrades a broken snapshot", () => {
     const view = parseView({
       fetchedAt: 10,
       checkedAt: 12,

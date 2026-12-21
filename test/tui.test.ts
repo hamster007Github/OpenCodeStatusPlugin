@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { Plugin } from "@opencode/plugin/tui"
+import type { FetchResult } from "../src/status/fetch"
 import { resolveOptions } from "../src/status/options"
 import type { ScopedStatus, StatusSnapshot, StatusView } from "../src/status/types"
 import definition from "../src/tui"
@@ -59,48 +60,25 @@ describe("the TUI footer", () => {
   })
 })
 
-function fakeContext(
-  onCall: (method: string, options: unknown) => void,
-  notification: () => void,
-  state: StatusSnapshot = snapshot,
-  options: Record<string, unknown> = {},
-): { context: Plugin.Context; triggerChanged: () => void; unsubscribed: () => boolean } {
-  let changed: (() => void) | undefined
-  let off = false
-
-  const value: StatusView = {
-    ...view,
-    snapshot: state,
-    fetchedAt: Date.now(),
-    checkedAt: Date.now(),
+/** The raw feed the endpoint would answer with: one service in `state`. */
+function feed(state: "operational" | "outage") {
+  return {
+    updatedAt: Date.now(),
+    since: 0,
+    stale: false,
+    status: state,
+    components: [
+      { service: "go", status: state, reason: state === "outage" ? "errors" : "none", since: 987_654_321, models: [], breakdown: [], speed: {} },
+    ],
+    incidents: [],
+    notes: [],
+    history: [],
   }
+}
 
-  const client = {
-    rpc: () => ({
-      snapshot: async (_input: unknown, options: unknown) => {
-        onCall("snapshot", options)
-        return value
-      },
-      refresh: async (_input: unknown, options: unknown) => {
-        onCall("refresh", options)
-        return value
-      },
-      events: {
-        on: (_name: string, handler: () => void) => {
-          changed = handler
-          return () => {
-            off = true
-          }
-        },
-      },
-    }),
-  }
-
-  const context = {
+function fakeContext(notification: () => void, options: Record<string, unknown> = {}): Plugin.Context {
+  return {
     options,
-    location: { directory: "/tmp/project" },
-    client,
-    data: { location: { default: () => ({ directory: "/tmp/project" }) } },
     attention: {
       notify: async () => {
         notification()
@@ -108,53 +86,63 @@ function fakeContext(
       },
     },
   } as unknown as Plugin.Context
-
-  return {
-    context,
-    triggerChanged: () => changed?.(),
-    unsubscribed: () => off,
-  }
 }
 
+/** A scripted fetch: each call answers with the next entry, then repeats the last one. */
+function scripted(answers: FetchResult[]) {
+  const urls: string[] = []
+  const fetch = async (url: string): Promise<FetchResult> => {
+    urls.push(url)
+    return answers[Math.min(urls.length - 1, answers.length - 1)]!
+  }
+  return { fetch, urls }
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 describe("the TUI status controller", () => {
-  test("reads the cache with the location, subscribes and refreshes", async () => {
-    const calls: Array<{ method: string; options: unknown }> = []
+  test("polls the feed itself at start and on refresh", async () => {
     let notifications = 0
-    const fake = fakeContext((method, options) => calls.push({ method, options }), () => notifications++)
+    const { fetch, urls } = scripted([{ ok: true, payload: feed("operational") }])
 
-    const controller = createStatus(fake.context)
-    await controller.reload()
+    const controller = createStatus(fakeContext(() => notifications++), fetch)
+    await settle()
 
-    expect(calls[0]).toEqual({ method: "snapshot", options: { location: { directory: "/tmp/project" } } })
+    expect(urls).toEqual(["https://status.opencode.ai/api/status"])
     expect(controller.view()?.snapshot).not.toBeNull()
     expect(controller.scoped()?.state).toBe("operational")
+    expect(controller.stale()).toBe(false)
     expect(notifications).toBe(0)
 
-    fake.triggerChanged()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(calls.filter((call) => call.method === "snapshot").length).toBeGreaterThanOrEqual(2)
-
     await controller.refresh()
-    expect(calls.some((call) => call.method === "refresh")).toBe(true)
+    expect(urls).toHaveLength(2)
+    expect(controller.busy()).toBe(false)
 
     controller.dispose()
-    expect(fake.unsubscribed()).toBe(true)
+  })
+
+  test("a failed poll keeps the last snapshot and reads as stale, never as healthy", async () => {
+    const { fetch } = scripted([
+      { ok: true, payload: feed("operational") },
+      { ok: false, error: "timed out" },
+    ])
+
+    const controller = createStatus(fakeContext(() => undefined), fetch)
+    await settle()
+    await controller.refresh()
+
+    expect(controller.view()?.snapshot).not.toBeNull()
+    expect(controller.view()?.error).toBe("timed out")
+    expect(controller.stale()).toBe(true)
+    controller.dispose()
   })
 
   test("notifies on an outage when configured", async () => {
-    const outage: StatusSnapshot = {
-      ...snapshot,
-      state: "outage",
-      services: [
-        { service: "go", state: "outage", reason: "errors", since: 987_654_321, speed: null, models: [] },
-      ],
-    }
-
     let notifications = 0
-    const fake = fakeContext(() => undefined, () => notifications++, outage, { tuiNotify: "outage" })
+    const { fetch } = scripted([{ ok: true, payload: feed("outage") }])
 
-    const controller = createStatus(fake.context)
-    await controller.reload()
+    const controller = createStatus(fakeContext(() => notifications++, { tuiNotify: "outage" }), fetch)
+    await settle()
 
     expect(notifications).toBe(1)
     controller.dispose()
@@ -163,10 +151,12 @@ describe("the TUI status controller", () => {
   test("registers the footer and commands", async () => {
     const slots: string[] = []
     const commands: Array<{ id?: string }> = []
-    const fake = fakeContext(() => undefined, () => undefined)
+    // The full setup polls with the runtime's fetch; the test never reaches the network.
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async () => Response.json(feed("operational"))) as unknown as typeof fetch
 
     const context = {
-      ...fake.context,
+      ...fakeContext(() => undefined),
       ui: {
         slot: (claim: Record<string, unknown>) => {
           slots.push(String(claim.append ?? claim.prepend ?? claim.before ?? claim.after ?? claim.replace ?? ""))
@@ -188,5 +178,6 @@ describe("the TUI status controller", () => {
     expect(commands.map((command) => command.id)).toEqual(["provider-status.open", "provider-status.refresh"])
 
     cleanup?.()
+    globalThis.fetch = realFetch
   })
 })

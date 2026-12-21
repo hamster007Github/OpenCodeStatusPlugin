@@ -14,7 +14,7 @@ detail, and a settings page that decides what is shown.
 | Surface | Content |
 | --- | --- |
 | Composer pill | One line: `OpenCode [scope] mark` — `OpenCode [Go] 🟢` operational, `OpenCode [Go] 🟡` degraded, `OpenCode [Go] 🔴` outage, `OpenCode [Go] ❔️` unknown or stale. Its menu lists the watched services with their state and reason, and opens the panel. |
-| Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, and a stale warning. |
+| Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, and a stale warning. |
 | Settings page | Which services and models are watched, whether speed, incidents and history are shown, and when the plugin may notify. |
 | CLI/TUI | Footer mark `[Go] 🟢` — the desktop pill without the `OpenCode` prefix, because terminal width is limited — in both the home footer and the session prompt footer (each can be turned off) and `/provider-status`, which lists the watched services and drills into their models. Incidents are one more entry. |
 | Command | `provider-status.open` opens the panel from the command palette. The side panel's **+** menu lists it too. |
@@ -95,11 +95,11 @@ instead.
 snapshot behind <https://status.opencode.ai>. It is public, needs no key and is cached by the origin
 for 15 seconds.
 
-The endpoint sends no CORS header, so a browser window cannot call it directly. The plugin's server
-part polls and caches it, and the GUI reads that cache over RPC: one request per OpenCode server, not
-one per window. The desktop app's own server holds the cache for every window, so a session on
-another OpenCode server reads the same status; that server does not need the plugin. The status
-page's HTML is never parsed.
+The endpoint sends no CORS header, so a browser window cannot call it directly. In OpenCode Desktop
+the plugin's app half polls it once per app, through the app's own HTTP client, and every window
+reads that result; in the CLI the TUI part polls it itself. No OpenCode server is involved, so a
+session on a WSL or remote server shows the same status as a local one. The status page's HTML is
+never parsed.
 
 Every field, the service and reason enumerations, the speed units, the history buckets and the
 staleness rules are documented in [`docs/status-feed.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/status-feed.md).
@@ -110,17 +110,17 @@ staleness rules are documented in [`docs/status-feed.md`](https://github.com/ham
   Psychoscript runtime; the older desktop plugin API this package used before 0.2.0 is gone, so an
   earlier desktop does not load the window part. The Psychoscript contract is experimental and may
   change between releases.
-- OpenCode 2.x for the CLI/TUI part. The same global plugin entry loads it; no separate `cli.json`
-  entry is needed because the package has a server part.
+- OpenCode 2.x for the CLI/TUI part. The same plugin entry loads it; no separate `cli.json` entry is
+  needed.
 - This build was made against `@opencode/plugin` **2.6.1**.
-- The plugin listed in the **global** `opencode.jsonc`: the desktop app reads plugins only from the
-  server it runs, and a plugin's GUI reaches every window only when it is configured globally.
+- The plugin listed in the **global** `opencode.jsonc`: the desktop app reads plugins only from
+  `opencode.json(c)`, and the global config is the one every window and every project sees.
 - For development: Bun 1.x.
 
 ## Platforms
 
-Windows, macOS and Linux. The plugin has no native code: the server part is one `fetch` plus the
-app's APIs, and the GUI is a single JavaScript bundle the app loads.
+Windows, macOS and Linux. The plugin has no native code: the desktop part is two JavaScript bundles
+the app loads, and the CLI part is one `fetch` plus the TUI API.
 
 | Platform | Status |
 | --- | --- |
@@ -151,28 +151,26 @@ opencode plugin add opencode-status-plugin
 }
 ```
 
-The CLI reads the same global entry. No `cli.json` change is needed for this package because it has a
-server part; `cli.json` is for packages with only a TUI part.
+The CLI reads the same global entry; no `cli.json` change is needed.
 
-For local development, point your **global** config at this folder:
-
-```jsonc
-// ~/.config/opencode/opencode.jsonc
-{
-  "plugins": [{ "package": "C:/path/to/OpenCodeStatusPlugin", "options": { "services": ["go"] } }],
-}
-```
+**WSL and remote servers.** The status does not depend on where a session runs, so one entry in the
+global config of the machine running OpenCode Desktop covers every window, including sessions on a
+WSL or remote server. A plugin configured only on a WSL or remote server works too: the desktop loads
+its own copy of the desktop part for that server's windows, and that copy polls by itself. With the
+plugin in both configs, each copy polls once a minute; that is harmless, but one entry is enough.
 
 List the plugin in one place only. A second entry in the project config loads another instance with
 the same id, and the desktop app reports the plugin as failed.
 
 ### Permission the desktop asks for
 
-The window half declares one capability, `server-write`, because that is what the app requires of a
-window that calls a plugin's server RPC. The plugin uses it for exactly two calls to its own server
-part, `snapshot` (read the cache) and `refresh` (poll now). It never calls another endpoint, fetches
-the status feed or reads credentials. Without the permission the pill shows the reason as *unknown*,
-never as healthy.
+The desktop part declares one capability, `network`, because its app half fetches the public status
+feed (`https://status.opencode.ai/api/status`, or your `apiUrl`) through the app's HTTP client. It
+sends no credentials, calls no OpenCode server and reaches for nothing else. Without the permission
+no status arrives, and after 30 seconds the pill says so; it never shows health it did not fetch.
+
+Up to 0.2.x the plugin asked for `server-write` instead, to read a cache kept by its server part.
+That part is gone in 0.3.0.
 
 ## Update
 
@@ -190,8 +188,8 @@ An entry pinned to an exact version (`"opencode-status-plugin@0.1.1"`) is skippe
 drop the version, or run `opencode plugin add opencode-status-plugin@0.2.2`. A local path is never
 updated by the CLI, because you edit that directory yourself.
 
-Plugin changes reload without a restart. If the server part still reports the old version, restart
-the shared service and check it:
+Plugin changes reload without a restart. If the CLI still shows the old version, restart the shared
+service and check it:
 
 ```sh
 opencode service restart
@@ -256,58 +254,15 @@ entry. The CLI copy is English-only in this version.
 The CLI has two footer slots: `home.footer.status` on the start screen, and `prompt.footer.status`
 inside a session. If OpenCode restores a session on launch, you are not on the home screen; close
 its tab (`Ctrl+X`, then `W`) to get back to home. Both slots show the same `[Go] 🟢` mark once the
-first status read has answered.
+first poll has answered.
 
 ## How it works
 
-```text
-status.opencode.ai/api/status
-        │  poll + validate + cache (server part, one per OpenCode server)
-        ▼
-   RPC `provider-status`: snapshot, refresh, changed
-        │
-        ├── GUI (window)   ──  composer pill, side panel, settings page, command
-        └── TUI (terminal) ──  footer mark, /provider-status service and model list
-```
-
-- `src/index.ts` — server part: the poller, the last-good cache, the RPC registration and the
-  `changed` event.
-- `src/rpc.ts` — the RPC contract (`opencode-status-plugin/rpc`), shared by both sides.
-- `gui/plugin.toml` — the window half's Psychoscript manifest; `./gui-experimental` points at its
-  built copy in `dist/gui/`.
-- `src/psy/` — the window half: `init.ts` (setup, pill, command, RPC), `panel.ts`, `settings.ts` and
-  `notify.ts`.
-- `src/i18n.ts` — the English and German dictionaries; the build writes them to `dist/gui/locales/`
-  and the CLI reads them directly.
-- `src/tui.tsx` — the `./tui` entry.
-- `src/tui/` — CLI controller, footer mark, detail dialogs, notifications and copy.
-- `src/copy.ts` — translator-based labels shared by the window and the CLI.
-- `src/status/` — the status domain: types, fetch, parsing, watched-scope selectors, formatting and
-  the shared severity mark.
-
-Facts the code keeps:
-
-- **The server caches a bounded snapshot, the window applies the scope.** The settings page changes
-  the watched scope without reloading the server, so the server cannot be the only place that knows
-  it. The cache keeps every service in the feed, the ongoing incidents and 56 history buckets; the
-  window narrows that to the scope it reads from the store and the options, through the same selector
-  on both sides.
-- **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
-  speeds degrade to `unknown` or to no value. A response that does not look like a status document
-  keeps the previous cache and marks the view stale.
-- **Only the server polls the feed.** The server's poller restarts itself when it goes quiet, for
-  example after the host was suspended: a 30-second watchdog forces a poll that is overdue (more
-  than twice the interval) and aborts one that hangs for over a minute. The window reads the server's cache when it starts, when the
-  server reconnects, on every `changed` event (one per successful poll) and, as a fallback, from its
-  one 5-second timer when the first read has not landed, a read failed, or no event has refreshed
-  the cache for one poll interval plus 15 seconds; failed retries back off. That tick also redraws
-  the check age every 5 seconds. The fallback recovers from a missed `changed` event, a cold read
-  during a location boot, and an idle-evicted app server location that leaves a WSL-connected window
-  without events; the window never fetches the status endpoint itself. The CLI reads on setup, on
-  every `changed` event, and when its refresh command runs. A refresh asks the server to poll; the
-  poller coalesces a burst of clicks.
-- **The origin's model list is `breakdown[]`.** `models[]` exists but is empty; both are read so a
-  change upstream does not blank the panel.
+The desktop and the CLI each poll the public feed themselves; no OpenCode server is involved. In the
+desktop, an app half polls once per app and shares the result with every window, which only renders
+it. In the CLI, the TUI part polls by itself. The diagrams, the refresh path, the local and remote
+plugin copies and a source map are in
+[`docs/architecture.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/architecture.md).
 
 ## Development
 
@@ -315,18 +270,29 @@ Facts the code keeps:
 bun install          # creates bun.lock; commit it
 bun run typecheck
 bun test
-bun run build        # emits dist/gui/: plugin.toml, init.js and locales/
+bun run build        # emits dist/gui/: plugin.toml, init.js, app.js and locales/
 bun run dev          # rebuilds dist/gui/ on every change
 ```
 
-Load the plugin from this folder in a global config (see Install), then open **Settings →
-Extensions → Plugins** and check that it loaded. The server part does not hot-reload; start the app
-with `--plugin-hot` to reload the window half.
+For local development, point your **global** config at this folder instead of the published
+package:
 
-The window half is one plain script, `init.js`, plus the manifest and the locales. The build bundles
-`src/psy/` and the status domain into it and leaves the modules the app provides (`@opencode/plugin`
-and `@opencode/ui`) as `require` calls. `test/gui.test.ts` runs that bundle against a fake host. It
-does not replace loading the plugin in the app, which is the only place its layout shows.
+```jsonc
+// ~/.config/opencode/opencode.jsonc
+{
+  "plugins": [{ "package": "C:/path/to/OpenCodeStatusPlugin", "options": { "services": ["go"] } }],
+}
+```
+
+List it in one place only (see Install), then open **Settings → Extensions → Plugins** and check that
+it loaded. Start the app with `--plugin-hot` to reload the
+desktop part on every build.
+
+The desktop part is two plain scripts, `init.js` (window half) and `app.js` (app half), plus the
+manifest and the locales. The build bundles `src/psy/` and the status domain into them and leaves the
+modules the app provides (`@opencode/plugin` and `@opencode/ui`) as `require` calls.
+`test/gui.test.ts` runs both bundles against a fake host. It does not replace loading the plugin in
+the app, which is the only place its layout shows.
 
 The TUI part is loaded from `./src/tui.tsx`; it has no separate bundle. Run `opencode` with the
 plugin in the global config to see the footer and `/provider-status`.
@@ -334,7 +300,7 @@ plugin in the global config to see the footer and `/provider-status`.
 ### Live API check
 
 `bun run check:api` fetches the live endpoint and passes the response through the same
-`fetchStatus` → `parsePayload` → `scopeStatus` path the server uses. It reports contract drift and
+`fetchStatus` → `parsePayload` → `scopeStatus` path the CLI uses. It reports contract drift and
 exits:
 
 - `0` when the shape holds, or when the endpoint or the network is unreachable (inconclusive),
@@ -363,6 +329,7 @@ post-publish checks are in [`docs/releasing.md`](https://github.com/hamster007Gi
 ## Not yet verified
 
 - [ ] A load in OpenCode Desktop on Linux or macOS
+- [ ] A session on a remote server other than WSL (WSL sessions are verified)
 
 ## Contributing
 
@@ -371,7 +338,9 @@ and run `bun run typecheck` and `bun test` before opening a pull request. See
 [CONTRIBUTING.md](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/CONTRIBUTING.md),
 [SECURITY.md](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/SECURITY.md) and
 [CODE_OF_CONDUCT.md](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/CODE_OF_CONDUCT.md).
-The feed contract is in
+The architecture is in
+[`docs/architecture.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/architecture.md),
+the feed contract in
 [`docs/status-feed.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/status-feed.md),
 the release runbook in
 [`docs/releasing.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/releasing.md).
