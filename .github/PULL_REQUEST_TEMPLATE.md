@@ -6,7 +6,7 @@
 
 - [ ] `bun run typecheck` passes
 - [ ] `bun test` passes
-- [ ] `bun run build` emits `dist/gui/plugin.toml`, `init.js` and `locales/`
+- [ ] `bun run build` emits `dist/gui/plugin.toml`, `init.js`, `app.js` and `locales/`
 - [ ] The plugin still loads in **Settings → Extensions → Plugins**
 - [ ] The pill renders in a session, and the panel opens
 
