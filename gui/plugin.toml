@@ -4,7 +4,7 @@
 # this file and the locales next to them.
 id = "provider-status"
 name = "Provider status"
-version = "0.2.2"
+version = "0.3.0"
 contract = "1.21"
 description = "OpenCode Go health in the composer."
 # One window half per window: the pill, the panel, the settings page. It only renders.
