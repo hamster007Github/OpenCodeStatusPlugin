@@ -1,0 +1,4 @@
+[test]
+# Only the project's tests. `local/` may hold old checkouts with their own tests, which must not run
+# here and must not change the count CI reports.
+root = "test"
