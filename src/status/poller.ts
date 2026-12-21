@@ -18,6 +18,12 @@ export interface PollerInput {
   intervalSeconds: number
   staleAfterSeconds: number
   apiUrl: string
+  /**
+   * How long a poll may run before the next one stops joining it and starts afresh. A request whose
+   * promise never settles (a host that dropped it, for one) must not silence the poller for good.
+   * Defaults to 60; set it above the fetch's own timeout.
+   */
+  abandonAfterSeconds?: number
   /** Called with the new view after every attempt. */
   onView: (view: StatusView) => void
   now?: () => number
@@ -59,19 +65,33 @@ export function createPoller(input: PollerInput): Poller {
         }
       : undefined
 
+  const abandonAfterMs = Math.max(1, input.abandonAfterSeconds ?? 60) * 1000
+  let startedAt = 0
+  // Each poll carries its generation; an abandoned poll that answers late is ignored.
+  let generation = 0
+
   const poll = (): Promise<void> => {
     if (stopped) return Promise.resolve()
-    if (inflight) return inflight
+    if (inflight) {
+      if (now() - startedAt < abandonAfterMs) return inflight
+      // The poll never answered: record that, so the view does not sit on an old check age.
+      inflight = null
+      error = "the status request did not answer"
+      attempted = true
+      input.onView(view()!)
+    }
 
-    checkedAt = now()
-    inflight = (async () => {
+    const mine = ++generation
+    startedAt = now()
+    checkedAt = startedAt
+    const current = (async () => {
       let result: FetchResult
       try {
         result = await input.fetch()
       } catch (cause) {
         result = { ok: false, error: cause instanceof Error && cause.message ? cause.message : "request failed" }
       }
-      if (stopped) return
+      if (stopped || mine !== generation) return
 
       const parsed = result.ok ? parsePayload(result.payload) : null
       if (parsed) {
@@ -84,10 +104,11 @@ export function createPoller(input: PollerInput): Poller {
       attempted = true
       input.onView(view()!)
     })().finally(() => {
-      inflight = null
+      if (inflight === current) inflight = null
     })
 
-    return inflight
+    inflight = current
+    return current
   }
 
   const timer = every(() => void poll(), Math.max(1, input.intervalSeconds) * 1000)

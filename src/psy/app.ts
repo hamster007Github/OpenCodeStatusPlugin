@@ -42,6 +42,8 @@ __out.half = plugin.defineApp((ctx: any) => {
     intervalSeconds: options.intervalSeconds,
     staleAfterSeconds: options.staleAfterSeconds,
     apiUrl: options.apiUrl,
+    // Above the 20-second fetch timeout: only a request the host never settles is abandoned.
+    abandonAfterSeconds: 30,
     onView: (view) => {
       if (view.error) Console.Warn("provider-status poll failed:", view.error)
       cache.Set(view)

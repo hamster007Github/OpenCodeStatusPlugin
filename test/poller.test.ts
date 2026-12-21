@@ -20,8 +20,11 @@ function setup() {
   const views: StatusView[] = []
   const ticks: Array<() => void> = []
   let cleared = 0
+  const clock = { now: 1_000_000 }
 
   const poller = createPoller({
+    now: () => clock.now,
+    abandonAfterSeconds: 30,
     fetch: () => new Promise<FetchResult>((resolve) => pending.push(resolve)),
     intervalSeconds: 60,
     staleAfterSeconds: 180,
@@ -31,7 +34,7 @@ function setup() {
     clearInterval: () => void cleared++,
   })
 
-  return { poller, pending, views, ticks, cleared: () => cleared }
+  return { poller, pending, views, ticks, clock, cleared: () => cleared }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -60,6 +63,35 @@ describe("the poller", () => {
     await settle()
     void poller.poll()
     expect(pending).toHaveLength(2)
+  })
+
+  test("abandons a poll that never answers, reports it, and ignores its late answer", async () => {
+    const { poller, pending, views, ticks, clock } = setup()
+
+    clock.now += 10_000
+    ticks[0]!()
+    expect(pending).toHaveLength(1)
+
+    clock.now += 25_000
+    void poller.poll()
+    expect(pending).toHaveLength(2)
+    expect(views).toHaveLength(1)
+    expect(views[0]?.error).toBe("the status request did not answer")
+    expect(views[0]?.snapshot).toBeNull()
+
+    pending[1]!({ ok: true, payload: feed })
+    await settle()
+    expect(views).toHaveLength(2)
+    expect(views[1]?.error).toBeNull()
+    expect(views[1]?.snapshot).not.toBeNull()
+
+    pending[0]!({ ok: false, error: "late" })
+    await settle()
+    expect(views).toHaveLength(2)
+    expect(poller.view()?.error).toBeNull()
+
+    void poller.poll()
+    expect(pending).toHaveLength(3)
   })
 
   test("a fetch that throws is a failed attempt, not a crash", async () => {
