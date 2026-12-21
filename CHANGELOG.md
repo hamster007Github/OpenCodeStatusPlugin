@@ -5,6 +5,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-21
+
 ### Changed
 
 - **Breaking: the plugin has no server part anymore.** The desktop and the CLI poll the public status
