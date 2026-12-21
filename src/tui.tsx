@@ -25,8 +25,9 @@ function speedLine(speed: Speed | null, options: ResolvedOptions): string | null
   return parts.length > 0 ? parts.join(" · ") : null
 }
 
-function serviceLine(service: ScopedService, options: ResolvedOptions): string {
-  const parts = [stateWord(t, service.state)]
+/** `withState: false` where the title already names the state, so the row does not repeat it. */
+function serviceLine(service: ScopedService, options: ResolvedOptions, withState = true): string {
+  const parts = withState ? [stateWord(t, service.state)] : []
   if (service.reason !== "none") parts.push(reasonWord(t, service.reason))
 
   if (service.since !== null) {
@@ -95,7 +96,7 @@ async function openDetail(context: Plugin.Context, controller: TuiStatusControll
 
   const services: Array<{ title: string; description: string; value: string }> = scoped.services.map((service) => ({
     title: `${serviceLabel(t, service.service)} — ${stateWord(t, service.state)}`,
-    description: serviceLine(service, controller.options),
+    description: serviceLine(service, controller.options, false),
     value: service.service,
   }))
 
