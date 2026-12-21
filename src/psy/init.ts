@@ -51,8 +51,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
   const t = (key: string): string => I18n.T(key)
   const prefs = Store.Value("prefs", {})
   // SPIKE (0.3.0): what the app half saw, shared through the in-memory store.
-  const spike = Store.Memory("spike", null) as {
-    Get(): { copies: string[]; at: number; ok: boolean; status: number; error: string | null; services: number; polls: number } | null
+  const spike = Store.Memory("spike-copies", {}) as {
+    Get(): Record<string, { at: number; started: number; ok: boolean; status: number; error: string | null; services: number; polls: number }>
     Changed: { Connect(callback: () => void): unknown }
   }
 
@@ -376,19 +376,24 @@ __out.half = plugin.defineWindow((ctx: any) => {
   function menuRows(current: StatusView, scoped: ReturnType<typeof scopeStatus> | undefined, watched: readonly string[]) {
     const rows: Array<{ id: string; label: string; detail?: string; icon: string; tone?: string }> = []
 
-    // SPIKE (0.3.0): one line with what the app half fetched by itself.
-    const seen = spike.Get()
-    rows.push(
-      seen
-        ? {
-            id: "spike",
-            label: `app half: ${seen.ok ? `ok, ${seen.services} services` : `failed: ${seen.error}`}`,
-            detail: `HTTP ${seen.status} · ${formatAge(Date.now() - seen.at)} · polls ${seen.polls} · copies ${seen.copies.join(",")}`,
-            icon: "status",
-            tone: seen.ok ? "success" : "danger",
-          }
-        : { id: "spike", label: "app half: no data", icon: "status", tone: "warning" },
-    )
+    // SPIKE (0.3.0): one line per live app-half copy (heartbeat younger than 30 s), and a count.
+    const now = Date.now()
+    const live = Object.entries(spike.Get() ?? {}).filter(([, copy]) => now - copy.at < 30_000)
+    rows.push({
+      id: "spike-count",
+      label: `app halves alive: ${live.length}`,
+      icon: "status",
+      tone: live.length === 1 ? "success" : "warning",
+    })
+    for (const [id, copy] of live) {
+      rows.push({
+        id: `spike-${id}`,
+        label: `${id}: ${copy.ok ? `ok, ${copy.services} services` : `failed: ${copy.error}`}`,
+        detail: `HTTP ${copy.status} · polls ${copy.polls} · up ${formatAge(now - copy.started)}`,
+        icon: "status",
+        tone: copy.ok ? "success" : "danger",
+      })
+    }
 
     if (!scoped) {
       rows.push({ id: "error", label: current.error ?? t("state.unknown"), icon: "status", tone: "warning" })
