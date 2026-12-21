@@ -50,6 +50,11 @@ __out.half = plugin.defineWindow((ctx: any) => {
   const { Server, Store, I18n, Console } = ctx.services
   const t = (key: string): string => I18n.T(key)
   const prefs = Store.Value("prefs", {})
+  // SPIKE (0.3.0): what the app half saw, shared through the in-memory store.
+  const spike = Store.Memory("spike", null) as {
+    Get(): { copies: string[]; at: number; ok: boolean; status: number; error: string | null; services: number; polls: number } | null
+    Changed: { Connect(callback: () => void): unknown }
+  }
 
   let view: StatusView | undefined
   let pill: { Refresh(): void } | undefined
@@ -204,6 +209,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
   Server.Connected.Connect((up: boolean) => {
     if (up) void call("snapshot")
   })
+
+  spike.Changed.Connect(() => pill?.Refresh())
 
   prefs.Changed.Connect(() => {
     pill?.Refresh()
@@ -368,6 +375,20 @@ __out.half = plugin.defineWindow((ctx: any) => {
    */
   function menuRows(current: StatusView, scoped: ReturnType<typeof scopeStatus> | undefined, watched: readonly string[]) {
     const rows: Array<{ id: string; label: string; detail?: string; icon: string; tone?: string }> = []
+
+    // SPIKE (0.3.0): one line with what the app half fetched by itself.
+    const seen = spike.Get()
+    rows.push(
+      seen
+        ? {
+            id: "spike",
+            label: `app half: ${seen.ok ? `ok, ${seen.services} services` : `failed: ${seen.error}`}`,
+            detail: `HTTP ${seen.status} · ${formatAge(Date.now() - seen.at)} · polls ${seen.polls} · copies ${seen.copies.join(",")}`,
+            icon: "status",
+            tone: seen.ok ? "success" : "danger",
+          }
+        : { id: "spike", label: "app half: no data", icon: "status", tone: "warning" },
+    )
 
     if (!scoped) {
       rows.push({ id: "error", label: current.error ?? t("state.unknown"), icon: "status", tone: "warning" })

@@ -13,24 +13,30 @@ const out = "dist/gui"
 await rm(out, { recursive: true, force: true })
 await mkdir(`${out}/locales`, { recursive: true })
 
-const result = await Bun.build({
-  entrypoints: ["src/psy/init.ts"],
-  format: "iife",
-  target: "browser",
-  external: ["@opencode/*"],
-  minify: false,
-})
+/** Bundles one half into one plain script that exports `__out.half`. */
+async function half(entry: string, file: string) {
+  const result = await Bun.build({
+    entrypoints: [entry],
+    format: "iife",
+    target: "browser",
+    external: ["@opencode/*"],
+    minify: false,
+  })
 
-if (!result.success) {
-  for (const log of result.logs) console.error(log)
-  process.exit(1)
+  if (!result.success) {
+    for (const log of result.logs) console.error(log)
+    process.exit(1)
+  }
+
+  const [bundle] = result.outputs
+  if (!bundle) throw new Error(`the bundler produced no output for ${entry}`)
+
+  const body = await bundle.text()
+  await writeFile(`${out}/${file}`, `var __out = {};\n${body}\nmodule.exports = __out.half;\n`)
 }
 
-const [bundle] = result.outputs
-if (!bundle) throw new Error("the bundler produced no output")
-
-const body = await bundle.text()
-await writeFile(`${out}/init.js`, `var __out = {};\n${body}\nmodule.exports = __out.half;\n`)
+await half("src/psy/init.ts", "init.js")
+await half("src/psy/app.ts", "app.js")
 await cp("gui/plugin.toml", `${out}/plugin.toml`)
 await writeFile(`${out}/locales/en.json`, `${JSON.stringify(en, null, 2)}\n`)
 await writeFile(`${out}/locales/de.json`, `${JSON.stringify(de, null, 2)}\n`)

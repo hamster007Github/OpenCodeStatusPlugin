@@ -176,6 +176,7 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
         Set: (value: Record<string, unknown>) => void (stored = value),
         Changed: { Connect: () => undefined },
       }),
+      Memory: (_name: string, initial: unknown) => ({ Get: () => initial, Set: () => undefined, Changed: { Connect: () => undefined } }),
     },
     I18n: { T: (key: string) => english[key] ?? key },
     System: { OpenExternal: () => undefined },

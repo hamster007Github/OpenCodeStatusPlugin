@@ -7,6 +7,8 @@ version = "0.2.2"
 contract = "1.21"
 description = "OpenCode Go health in the composer."
 entry = "init.js"
+# SPIKE (0.3.0): the app half polls the feed itself.
+app = "app.js"
 license = "MIT"
 homepage = "https://github.com/hamster007Github/OpenCodeStatusPlugin#readme"
 
@@ -14,7 +16,8 @@ homepage = "https://github.com/hamster007Github/OpenCodeStatusPlugin#readme"
 # user approves it when the plugin is added. `Server.RpcAsync`, which reads the server's cache, needs
 # `server-write` (the host's own error says so). The plugin only calls its own RPC, `snapshot` and
 # `refresh`, and never reaches for any other server endpoint.
-capabilities = ["server-write"]
+# SPIKE (0.3.0): `network` lets the app half fetch the status feed with `Http.FetchAsync`.
+capabilities = ["server-write", "network"]
 
 [[stores]]
 name = "prefs"
