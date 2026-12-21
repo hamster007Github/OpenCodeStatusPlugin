@@ -142,21 +142,18 @@ These describe what the plugin is; a change that breaks one is not a feature.
 
 ## Agent permissions
 
-Least privilege, and nothing that the global configuration denies is re-enabled.
+A deny-list: work is allowed by default and the exceptions are listed. The system config in
+`/etc/opencode` owns the secret walls and `git push` as policies; this project adds its own.
 
-- Allowed: `read`, `glob`, `grep`, `webfetch`, `websearch`, and `edit` for the project's own files.
-- `shell` allows the project loop — `bun install`, `bun run typecheck`, `bun test`, `bun run build`,
-  `bun run dev`, `bun outdated` — read-only git inspection including `git remote -v`, and read-only
-  server introspection (`opencode api get`, the plugin's own RPC). It also allows plain inspection
-  (`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `grep`, `find` without `-exec`/`-delete`), local git
-  (`git branch`, `git add`, `git commit`) and the same build/test loop after `cd <dir> &&`.
-  Installing a toolchain, adding a dependency, restarting the service and loading the plugin
-  still ask; publishing is denied (see below).
-- Denied: reads of `*.env*`, `~/.ssh`, `~/.aws`, GitHub CLI credentials and the OpenCode
-  `auth.json`; the status page's HTML (`https://status.opencode.ai`), while `/api/status` stays
-  fetchable.
-- The server's own artifacts are readable for debugging: `~/.local/share/opencode/log`,
-  `tool-output` and `shell`. They are not editable.
+- Allowed by default: `read`, `glob`, `grep`, `edit`, `shell`, `webfetch` and `websearch`. The
+  `opencode.jsonc` rules are ordered and the last match wins, so exceptions come after the allow.
+- Still ask: destructive or hard-to-reverse shell commands (`rm`, `sudo`, `git reset --hard`,
+  `git clean`, `git branch -D`, `find -delete`), dependency changes (`bun add`, `bun remove`,
+  `bun update`) and `opencode service restart`.
+- Denied: the status page's HTML (`https://status.opencode.ai`), while `/api/status` stays
+  fetchable. Secrets (`.env`, SSH and AWS files, GitHub CLI credentials and the OpenCode data
+  folder) are denied by the system config, for reads, edits and the command text. That includes
+  the server's own logs: ask the user for an excerpt instead.
 - **Remote git is denied as a policy, not a permission.** No push, no remote change, no `gh` action
   that writes to GitHub (repo, PR, release, workflow, issue, label, secret, variable, ruleset, gist,
   api, auth), and no direct calls to `api.github.com`. A policy denial survives "Allow always" and
@@ -165,13 +162,12 @@ Least privilege, and nothing that the global configuration denies is re-enabled.
   `deprecate`, `dist-tag`, `owner`, `access`, `token`, `login`, `.npmrc` and `registry.npmjs.org`
   in the command text. This is not a full protection: a script that publishes internally is not
   caught, so the project holds no npm token.
-- `external_directory` asks, so a write outside this folder needs an approval. An approval is
+- `external_directory` asks, except `/tmp/opencode/*`, the agent's scratch folder. An approval is
   durable, so the guarantee is a prompt, not a wall; it is never permission to edit outside the
   project. `glob` and `grep` are not gated by that rule, so they stay inside this folder by
   instruction.
 - **Changing its own rules is the user's call.** The agent may rewrite `AGENTS.md`,
-  `opencode.jsonc`, its own prompt or the source only when the user asks for it, and never to
-  loosen a permission or a rule.
+  `opencode.jsonc`, its own prompt or the source only when the user asks for it.
 
 ## The local/ folder
 

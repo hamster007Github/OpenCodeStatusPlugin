@@ -7,28 +7,18 @@
   // plugin id and collide on commands, panel keys, stored keys and the RPC id.
   // "plugins": [{ "package": "./", "options": { "services": ["go"] } }],
 
-  // Least-privilege policy. Rules are ordered; the last matching rule wins.
+  // Deny-list policy: work is allowed by default and the exceptions are listed. Rules are ordered;
+  // the last matching rule wins. The system config in /etc/opencode owns the secret walls (reads and
+  // edits of credentials, `git push`, the agents' own settings) as policies, so they are not
+  // repeated here. This project adds what is specific to it.
   "permissions": [
     { "action": "read", "resource": "*", "effect": "allow" },
     { "action": "glob", "resource": "*", "effect": "allow" },
     { "action": "grep", "resource": "*", "effect": "allow" },
-
-    // The project may change its own files: the source, the package files and its own rules.
     { "action": "edit", "resource": "*", "effect": "allow" },
-
-    // The status endpoint is public and read-only, and the V2 docs are the reference.
+    { "action": "shell", "resource": "*", "effect": "allow" },
     { "action": "webfetch", "resource": "*", "effect": "allow" },
     { "action": "websearch", "resource": "*", "effect": "allow" },
-
-    // Secrets are never read. The broad read allowance above beats the base policy's `.env`
-    // ask, so the deny has to be stated here; `.env.example` stays readable below.
-    { "action": "read", "resource": "*.env", "effect": "deny" },
-    { "action": "read", "resource": "*.env.*", "effect": "deny" },
-    { "action": "read", "resource": "*/.ssh/*", "effect": "deny" },
-    { "action": "read", "resource": "*/.aws/*", "effect": "deny" },
-    { "action": "read", "resource": "*/.config/gh/hosts.yml*", "effect": "deny" },
-    { "action": "read", "resource": "*GitHub CLI/hosts.yml*", "effect": "deny" },
-    { "action": "read", "resource": "*.env.example", "effect": "allow" },
 
     // No scraping: the status page's HTML is denied and only the JSON snapshot stays fetchable.
     // The allow after the deny re-opens the one path this project is allowed to read.
@@ -36,86 +26,30 @@
     { "action": "webfetch", "resource": "https://status.opencode.ai/*", "effect": "deny" },
     { "action": "webfetch", "resource": "https://status.opencode.ai/api/status*", "effect": "allow" },
 
-    // The build/test loop runs unattended; everything else asks. A pattern ending in " *"
-    // also matches the command without arguments.
-    { "action": "shell", "resource": "*", "effect": "ask" },
-    { "action": "shell", "resource": "bun --version", "effect": "allow" },
-    { "action": "shell", "resource": "bun install", "effect": "allow" },
-    { "action": "shell", "resource": "bun install --frozen-lockfile", "effect": "allow" },
-    { "action": "shell", "resource": "bun run typecheck", "effect": "allow" },
-    { "action": "shell", "resource": "bun test *", "effect": "allow" },
-    { "action": "shell", "resource": "bun outdated", "effect": "allow" },
-    { "action": "shell", "resource": "bun run build", "effect": "allow" },
-    { "action": "shell", "resource": "bun run test", "effect": "allow" },
-    { "action": "shell", "resource": "bun run check:api", "effect": "allow" },
-    { "action": "shell", "resource": "bun scripts/api-contract.ts", "effect": "allow" },
-    { "action": "shell", "resource": "bun x tsc --noEmit", "effect": "allow" },
-    // The same loop after "cd <dir> &&". Deliberately not a leading "*": an allow like "*bun test*"
-    // would let any command through that merely contains the text.
-    { "action": "shell", "resource": "cd * && bun test *", "effect": "allow" },
-    { "action": "shell", "resource": "cd * && bun run typecheck", "effect": "allow" },
-    { "action": "shell", "resource": "cd * && bun run build", "effect": "allow" },
-    { "action": "shell", "resource": "cd * && bun run check:api", "effect": "allow" },
-    // Read-only inspection and local git. Push stays denied as a policy.
-    { "action": "shell", "resource": "ls *", "effect": "allow" },
-    { "action": "shell", "resource": "pwd", "effect": "allow" },
-    { "action": "shell", "resource": "cat *", "effect": "allow" },
-    { "action": "shell", "resource": "head *", "effect": "allow" },
-    { "action": "shell", "resource": "tail *", "effect": "allow" },
-    { "action": "shell", "resource": "wc *", "effect": "allow" },
-    { "action": "shell", "resource": "rg *", "effect": "allow" },
-    { "action": "shell", "resource": "grep *", "effect": "allow" },
-    { "action": "shell", "resource": "find *", "effect": "allow" },
+    // Destructive or hard-to-reverse shell commands still ask. A pattern ending in " *" also
+    // matches the command without arguments.
+    { "action": "shell", "resource": "rm *", "effect": "ask" },
+    { "action": "shell", "resource": "sudo *", "effect": "ask" },
+    { "action": "shell", "resource": "git reset --hard*", "effect": "ask" },
+    { "action": "shell", "resource": "git clean *", "effect": "ask" },
+    { "action": "shell", "resource": "git branch -D *", "effect": "ask" },
     { "action": "shell", "resource": "find * -delete*", "effect": "ask" },
-    { "action": "shell", "resource": "find * -exec*", "effect": "ask" },
-    { "action": "shell", "resource": "git branch *", "effect": "allow" },
-    { "action": "shell", "resource": "git add *", "effect": "allow" },
-    { "action": "shell", "resource": "git commit *", "effect": "allow" },
-    { "action": "shell", "resource": "bun run dev", "effect": "allow" },
-    { "action": "shell", "resource": "git status *", "effect": "allow" },
-    { "action": "shell", "resource": "git diff *", "effect": "allow" },
-    { "action": "shell", "resource": "git log *", "effect": "allow" },
-    { "action": "shell", "resource": "git show *", "effect": "allow" },
-    { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
-    { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
-    { "action": "shell", "resource": "git remote -v", "effect": "allow" },
-    { "action": "shell", "resource": "git remote show *", "effect": "allow" },
-    { "action": "shell", "resource": "git remote get-url *", "effect": "allow" },
 
-    // Inspecting the running server is read-only, and the plugin's own RPC only reads its cache.
-    // `service restart` stays ask: it drops every connected client.
-    { "action": "shell", "resource": "opencode --version", "effect": "allow" },
-    { "action": "shell", "resource": "opencode service status", "effect": "allow" },
-    { "action": "shell", "resource": "opencode api get *", "effect": "allow" },
-    { "action": "shell", "resource": "opencode api post /api/rpc/provider-status/*", "effect": "allow" },
-    { "action": "shell", "resource": "opencode api --standalone get *", "effect": "allow" },
-    { "action": "shell", "resource": "opencode api --standalone post /api/rpc/provider-status/*", "effect": "allow" },
+    // Dependencies move deliberately, and restarting the service drops every connected client.
+    { "action": "shell", "resource": "bun add *", "effect": "ask" },
+    { "action": "shell", "resource": "bun remove *", "effect": "ask" },
+    { "action": "shell", "resource": "bun update *", "effect": "ask" },
+    { "action": "shell", "resource": "opencode service restart*", "effect": "ask" },
 
-    // Publishing is a decision, not a step in the loop. Remote git is denied as a policy below.
-    { "action": "shell", "resource": "bun publish *", "effect": "deny" },
-    { "action": "shell", "resource": "bun pm publish *", "effect": "deny" },
-    { "action": "shell", "resource": "npm publish *", "effect": "deny" },
-
-    // The plugin is developed in this folder. An approval here is durable, so this is a prompt,
-    // not a wall: never treat it as permission to edit outside the project.
+    // The agent's scratch folder is pre-created and approved; anything else outside this folder
+    // asks. An approval is durable, so this is a prompt, not a wall: never treat it as permission
+    // to edit outside the project.
     { "action": "external_directory", "resource": "*", "effect": "ask" },
-
-    // The server's own artifacts are inputs to development: logs to read when a plugin fails,
-    // and the files this harness writes large tool and shell output to. Read-only, and the
-    // credential store beside them stays denied.
-    { "action": "external_directory", "resource": "~/.local/share/opencode/log/*", "effect": "allow" },
-    { "action": "external_directory", "resource": "~/.local/share/opencode/tool-output/*", "effect": "allow" },
-    { "action": "external_directory", "resource": "~/.local/share/opencode/shell/*", "effect": "allow" },
-    { "action": "read", "resource": "~/.local/share/opencode/auth.json", "effect": "deny" },
-    { "action": "read", "resource": "~/.local/share/opencode/*/auth.json", "effect": "deny" },
-    { "action": "edit", "resource": "~/.local/share/opencode/*", "effect": "deny" }
-
-    // `~/.claude` and `CLAUDE.md` are denied by the global configuration for every project, so
-    // they are deliberately not repeated here.
+    { "action": "external_directory", "resource": "/tmp/opencode/*", "effect": "allow" }
   ],
 
   // Policies cannot be widened by "Allow always" or by a later agent rule. They are the last word,
-  // which is why the remote-git constraint lives here and not only in the permission list.
+  // which is why the remote-git and publish constraints live here and not in the permission list.
   "policies": [
     { "action": "tool.use", "resource": "shell:git push *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git * push *", "effect": "deny" },

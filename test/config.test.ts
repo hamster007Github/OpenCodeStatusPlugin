@@ -92,34 +92,16 @@ describe("opencode.jsonc", () => {
     expect(config.plugins).toBeUndefined()
   })
 
-  test("keeps the build loop and read-only introspection unattended", () => {
-    for (const resource of [
-      "bun install",
-      "bun run typecheck",
-      "bun test *",
-      "bun run build",
-      "bun outdated",
-      "git status *",
-      "git remote -v",
-      "opencode api get *",
-    ]) {
-      expect(indexOf(permissions, "shell", resource, "allow")).toBeGreaterThan(-1)
-    }
-  })
-
-  test("denies credentials after the broad read allowance", () => {
-    const broad = indexOf(permissions, "read", "*", "allow")
-    expect(broad).toBeGreaterThan(-1)
-
-    for (const resource of ["*.env", "*.env.*", "*/.ssh/*", "*/.aws/*", "~/.local/share/opencode/auth.json"]) {
-      const deny = indexOf(permissions, "read", resource, "deny")
-      expect(deny).toBeGreaterThan(broad)
+  test("works by default and only lists the exceptions", () => {
+    for (const action of ["read", "glob", "grep", "edit", "shell", "webfetch", "websearch"]) {
+      expect(indexOf(permissions, action, "*", "allow")).toBeGreaterThan(-1)
     }
 
-    // `.env.example` stays readable, and only because its allow comes after the deny.
-    expect(indexOf(permissions, "read", "*.env.example", "allow")).toBeGreaterThan(
-      indexOf(permissions, "read", "*.env.*", "deny"),
-    )
+    // Exceptions come after the broad allow, because the last matching rule wins.
+    const broad = indexOf(permissions, "shell", "*", "allow")
+    for (const resource of ["rm *", "sudo *", "git reset --hard*", "git clean *", "bun add *", "opencode service restart*"]) {
+      expect(indexOf(permissions, "shell", resource, "ask")).toBeGreaterThan(broad)
+    }
   })
 
   test("denies the status page but keeps the JSON snapshot", () => {
@@ -130,11 +112,10 @@ describe("opencode.jsonc", () => {
     expect(snapshot).toBeGreaterThan(page)
   })
 
-  test("keeps the server artifacts read-only", () => {
-    expect(indexOf(permissions, "external_directory", "~/.local/share/opencode/log/*", "allow")).toBeGreaterThan(-1)
-    expect(indexOf(permissions, "external_directory", "~/.local/share/opencode/tool-output/*", "allow")).toBeGreaterThan(-1)
-    expect(indexOf(permissions, "external_directory", "~/.local/share/opencode/shell/*", "allow")).toBeGreaterThan(-1)
-    expect(indexOf(permissions, "edit", "~/.local/share/opencode/*", "deny")).toBeGreaterThan(-1)
+  test("lets the agent use its scratch folder and asks for other external paths", () => {
+    const ask = indexOf(permissions, "external_directory", "*", "ask")
+    expect(ask).toBeGreaterThan(-1)
+    expect(indexOf(permissions, "external_directory", "/tmp/opencode/*", "allow")).toBeGreaterThan(ask)
   })
 
   test("keeps remote git and GitHub writes impossible", () => {
@@ -147,6 +128,8 @@ describe("opencode.jsonc", () => {
       "shell:gh pr *",
       "shell:gh release *",
       "shell:gh secret *",
+      "shell:*npm publish*",
+      "shell:*bun publish*",
     ]) {
       expect(indexOf(policies, "tool.use", resource, "deny")).toBeGreaterThan(-1)
     }
