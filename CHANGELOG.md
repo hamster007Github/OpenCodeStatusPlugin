@@ -26,6 +26,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exceptions. Remote git and publishing stay denied as policies. Development tooling only; the
   published package is unchanged.
 
+### Fixed
+
+- The `/provider-status` list in the CLI no longer repeats a service's state ("Go — operational
+  operational"); the state stays in the row title.
+
 ## [0.2.2] - 2026-12-19
 
 ### Fixed
