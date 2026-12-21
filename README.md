@@ -159,15 +159,6 @@ WSL or remote server. A plugin configured only on a WSL or remote server works t
 its own copy of the desktop part for that server's windows, and that copy polls by itself. With the
 plugin in both configs, each copy polls once a minute; that is harmless, but one entry is enough.
 
-For local development, point your **global** config at this folder:
-
-```jsonc
-// ~/.config/opencode/opencode.jsonc
-{
-  "plugins": [{ "package": "C:/path/to/OpenCodeStatusPlugin", "options": { "services": ["go"] } }],
-}
-```
-
 List the plugin in one place only. A second entry in the project config loads another instance with
 the same id, and the desktop app reports the plugin as failed.
 
@@ -283,8 +274,18 @@ bun run build        # emits dist/gui/: plugin.toml, init.js, app.js and locales
 bun run dev          # rebuilds dist/gui/ on every change
 ```
 
-Load the plugin from this folder in a global config (see Install), then open **Settings →
-Extensions → Plugins** and check that it loaded. Start the app with `--plugin-hot` to reload the
+For local development, point your **global** config at this folder instead of the published
+package:
+
+```jsonc
+// ~/.config/opencode/opencode.jsonc
+{
+  "plugins": [{ "package": "C:/path/to/OpenCodeStatusPlugin", "options": { "services": ["go"] } }],
+}
+```
+
+List it in one place only (see Install), then open **Settings → Extensions → Plugins** and check that
+it loaded. Start the app with `--plugin-hot` to reload the
 desktop part on every build.
 
 The desktop part is two plain scripts, `init.js` (window half) and `app.js` (app half), plus the
