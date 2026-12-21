@@ -17,6 +17,7 @@ export const en: Record<string, string> = {
   "reason.upstream": "upstream",
   "reason.latency": "latency",
   "reason.availability": "availability",
+  "reason.monitoring": "monitoring",
   "reason.unknown": "unknown reason",
 
   "service.console": "Console API",
@@ -112,6 +113,7 @@ export const de: Record<string, string> = {
   "reason.upstream": "Upstream",
   "reason.latency": "Latenz",
   "reason.availability": "Verfügbarkeit",
+  "reason.monitoring": "wird beobachtet",
   "reason.unknown": "unbekannter Grund",
 
   "service.console": "Console-API",

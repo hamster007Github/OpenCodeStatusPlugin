@@ -12,7 +12,7 @@ import type {
 } from "./types"
 
 const STATES: readonly string[] = ["operational", "degraded", "outage", "unknown"]
-const REASONS: readonly string[] = ["none", "errors", "upstream", "latency", "availability", "unknown"]
+const REASONS: readonly string[] = ["none", "errors", "upstream", "latency", "availability", "monitoring", "unknown"]
 
 // The payload is untrusted, so nothing below grows without a bound.
 const MAX_SERVICES = 32

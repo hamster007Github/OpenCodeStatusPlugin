@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { SERVICE_IDS } from "../src/status/options"
+import { asReason } from "../src/status/parse"
 import { validateContract } from "../scripts/contract"
 
 const now = Date.now()
@@ -110,6 +111,14 @@ describe("the live API contract", () => {
     const result = validateContract(changed)
     expect(result.errors).toEqual([])
     expect(result.warnings).toContain("new reason value: throttled")
+  })
+
+  test("knows the monitoring reason and the parser keeps it", () => {
+    const changed = clone(payload())
+    changed.components.find((entry: any) => entry.service === "go").reason = "monitoring"
+
+    expect(validateContract(changed).warnings.join("\n")).not.toContain("monitoring")
+    expect(asReason("monitoring")).toBe("monitoring")
   })
 
   test("does not treat an outage as a contract failure", () => {

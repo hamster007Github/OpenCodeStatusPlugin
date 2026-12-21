@@ -9,7 +9,7 @@
 export type State = "operational" | "degraded" | "outage" | "unknown"
 
 /** Why a service or model is not operational. `unknown` means unreadable. */
-export type Reason = "none" | "errors" | "upstream" | "latency" | "availability" | "unknown"
+export type Reason = "none" | "errors" | "upstream" | "latency" | "availability" | "monitoring" | "unknown"
 
 /** Median timings over the last five minutes. A field is `null` when unreported. */
 export interface Speed {

@@ -14,7 +14,7 @@ detail, and a settings page that decides what is shown.
 | Surface | Content |
 | --- | --- |
 | Composer pill | One line: `OpenCode [scope] mark` — `OpenCode [Go] 🟢` operational, `OpenCode [Go] 🟡` degraded, `OpenCode [Go] 🔴` outage, `OpenCode [Go] ❔️` unknown or stale. Its menu lists the watched services with their state and reason, and opens the panel. |
-| Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, and a stale warning. |
+| Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, and a stale warning. |
 | Settings page | Which services and models are watched, whether speed, incidents and history are shown, and when the plugin may notify. |
 | CLI/TUI | Footer mark `[Go] 🟢` — the desktop pill without the `OpenCode` prefix, because terminal width is limited — in both the home footer and the session prompt footer (each can be turned off) and `/provider-status`, which lists the watched services and drills into their models. Incidents are one more entry. |
 | Command | `provider-status.open` opens the panel from the command palette. The side panel's **+** menu lists it too. |

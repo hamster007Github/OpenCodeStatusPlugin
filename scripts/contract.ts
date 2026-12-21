@@ -12,7 +12,7 @@ import { SERVICE_IDS } from "../src/status/options"
  */
 
 const FEED_STATES: readonly string[] = ["operational", "degraded", "outage", "unknown"]
-const FEED_REASONS: readonly string[] = ["none", "errors", "upstream", "latency", "availability", "unknown"]
+const FEED_REASONS: readonly string[] = ["none", "errors", "upstream", "latency", "availability", "monitoring", "unknown"]
 const STALE_AFTER_MS = 60 * 60 * 1000
 const MAX_BREAKDOWN = 512
 

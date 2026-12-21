@@ -34,7 +34,9 @@ behind <https://status.opencode.ai>.
 Services: `console` (Console API), `logs` (Request logs), `inference` (Inference API), `go` (models
 included with Go and Go Plus), `payg` (models billed by usage), `free` (free models and trials).
 
-Reasons: `none`, `errors`, `upstream`, `latency`, `availability`.
+Reasons: `none`, `errors`, `upstream`, `latency`, `availability`, `monitoring`. The feed does not
+define them. `monitoring` first appeared in December 2026, on a model whose status was `unknown`; the
+plugin shows it as a reason like the others and never reads it as health.
 
 Speeds are medians over the last five minutes: `ttft` in milliseconds, `tps` in tokens per second.
 

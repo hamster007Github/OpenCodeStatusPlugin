@@ -52,9 +52,9 @@ Whoever changes what the plugin shows owns these decisions, and can defend them:
   panel answers "what exactly is wrong, since when, and which model?". Do not duplicate detail
   between them.
 - **Which information is worth showing.** Overall state, per-service state, per-model state, the
-  reason (`errors`, `upstream`, `latency`, `availability`), time to first token and tokens per
-  second, ongoing incidents with their latest update, the 7-day history, and the age of the last
-  check. Cut what does not change a decision.
+  reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), time to first token and
+  tokens per second, ongoing incidents with their latest update, the 7-day history, and the age of
+  the last check. Cut what does not change a decision.
 - **How severity reads at a glance.** One colour scale used consistently; unknown and stale never
   look healthy.
 - **When the plugin may interrupt.** Notifications are opt-in, deduplicated across windows, and

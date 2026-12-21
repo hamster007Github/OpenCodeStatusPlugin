@@ -26,6 +26,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exceptions. Remote git and publishing stay denied as policies. Development tooling only; the
   published package is unchanged.
 
+### Added
+
+- The reason `monitoring`, which the feed started sending in December 2026, reads "monitoring"
+  ("wird beobachtet" in German) instead of "unknown reason".
+
 ### Fixed
 
 - The `/provider-status` list in the CLI no longer repeats a service's state ("Go — operational
