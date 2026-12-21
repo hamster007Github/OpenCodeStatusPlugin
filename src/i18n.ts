@@ -13,7 +13,7 @@ export const en: Record<string, string> = {
   "state.stale": "stale",
 
   "reason.none": "no issue",
-  "reason.errors": "errors",
+  "reason.errors": "error rate",
   "reason.upstream": "upstream",
   "reason.latency": "latency",
   "reason.availability": "availability",
@@ -108,7 +108,7 @@ export const de: Record<string, string> = {
   "state.stale": "veraltet",
 
   "reason.none": "kein Problem",
-  "reason.errors": "Fehler",
+  "reason.errors": "Fehlerrate",
   "reason.upstream": "Upstream",
   "reason.latency": "Latenz",
   "reason.availability": "Verfügbarkeit",

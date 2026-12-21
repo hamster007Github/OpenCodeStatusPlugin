@@ -30,6 +30,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The `/provider-status` list in the CLI no longer repeats a service's state ("Go — operational
   operational"); the state stays in the row title.
+- The reason `errors` reads "error rate" ("Fehlerrate" in German) instead of "errors" ("Fehler"),
+  which says more about a degraded service than a bare "errors".
 
 ## [0.2.2] - 2026-12-19
 
