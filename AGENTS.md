@@ -202,6 +202,7 @@ A deny-list: work is allowed by default and the exceptions are listed. The syste
 
 | Topic | File |
 | --- | --- |
+| Data flow, refresh path, local and remote copies, source map | [`docs/architecture.md`](docs/architecture.md) |
 | Feed contract: fields, enums, units, staleness | [`docs/status-feed.md`](docs/status-feed.md) |
 | Version bump, staging, trusted publishing, tarball test | [`docs/releasing.md`](docs/releasing.md) |
 | User-facing behaviour and every option | [`README.md`](README.md) |

@@ -267,48 +267,11 @@ first poll has answered.
 
 ## How it works
 
-```text
-status.opencode.ai/api/status
-        │
-        ├── Desktop: app half (one per app) ── poll + validate, keep last good
-        │       │  in-memory plugin store `cache` (windows ask for a poll via `refresh`)
-        │       ▼
-        │   every window ── composer pill, side panel, settings page, command
-        │
-        └── CLI: TUI part (one per CLI) ── poll + validate, keep last good
-                ▼
-            footer mark, /provider-status service and model list
-```
-
-- `gui/plugin.toml` — the desktop half's Psychoscript manifest; `./gui-experimental` points at its
-  built copy in `dist/gui/`.
-- `src/psy/app.ts` — the app half: the desktop's poller and the `cache` and `refresh` stores.
-- `src/psy/` — the window half: `init.ts` (setup, pill, command), `panel.ts`, `settings.ts` and
-  `notify.ts`.
-- `src/i18n.ts` — the English and German dictionaries; the build writes them to `dist/gui/locales/`
-  and the CLI reads them directly.
-- `src/tui.tsx` — the `./tui` entry.
-- `src/tui/` — CLI controller (its poller), footer mark, detail dialogs, notifications and copy.
-- `src/copy.ts` — translator-based labels shared by the window and the CLI.
-- `src/status/` — the status domain: types, fetch, the shared poller, parsing, watched-scope
-  selectors, formatting and the shared severity mark.
-
-Facts the code keeps:
-
-- **The poller keeps a bounded snapshot, the surface applies the scope.** The settings page changes
-  the watched scope without a reload, so the poller cannot be the only place that knows it. The view
-  keeps every service in the feed, the ongoing incidents and 56 history buckets; the window and the
-  CLI narrow that to their scope through the same selector.
-- **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
-  speeds degrade to `unknown` or to no value. A response that does not look like a status document
-  keeps the previous snapshot and marks the view stale.
-- **One poller per process.** The desktop's app half and each CLI poll on a plain interval, so a
-  suspended machine polls again on its first tick after waking. A refresh joins a poll already in
-  flight. A window reads the app half's view when it starts and whenever it changes, and has one
-  5-second timer that only redraws the check age, ends a refresh that was never answered, and says
-  so when no view arrived within 30 seconds. It never fetches and never calls a server.
-- **The origin's model list is `breakdown[]`.** `models[]` exists but is empty; both are read so a
-  change upstream does not blank the panel.
+The desktop and the CLI each poll the public feed themselves; no OpenCode server is involved. In the
+desktop, an app half polls once per app and shares the result with every window, which only renders
+it. In the CLI, the TUI part polls by itself. The diagrams, the refresh path, the local and remote
+plugin copies and a source map are in
+[`docs/architecture.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/architecture.md).
 
 ## Development
 
@@ -373,7 +336,9 @@ and run `bun run typecheck` and `bun test` before opening a pull request. See
 [CONTRIBUTING.md](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/CONTRIBUTING.md),
 [SECURITY.md](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/SECURITY.md) and
 [CODE_OF_CONDUCT.md](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/CODE_OF_CONDUCT.md).
-The feed contract is in
+The architecture is in
+[`docs/architecture.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/architecture.md),
+the feed contract in
 [`docs/status-feed.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/status-feed.md),
 the release runbook in
 [`docs/releasing.md`](https://github.com/hamster007Github/OpenCodeStatusPlugin/blob/main/docs/releasing.md).

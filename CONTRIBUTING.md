@@ -29,6 +29,10 @@ bun run dev          # rebuilds dist/gui/ on every change; start the app with --
 
 The TUI part does not hot-reload. Change its source and restart `opencode`.
 
+How the halves, the stores and the pollers fit together is in
+[docs/architecture.md](docs/architecture.md). Update it, Mermaid source included, in the same change
+when the data flow moves.
+
 ## Load it locally
 
 Add the folder to the **global** `opencode.json(c)`, so every window gets the GUI:
