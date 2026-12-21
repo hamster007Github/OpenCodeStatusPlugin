@@ -43,8 +43,8 @@ jobs:
       - name: Test the status domain, the window half and the release metadata
         run: bun test
 
-      - name: The window half is a manifest, one script and the locales
-        run: bun -e "for (const file of ['plugin.toml', 'init.js', 'locales/en.json', 'locales/de.json']) require('node:fs').statSync('dist/gui/' + file)"
+      - name: The desktop part is a manifest, two scripts and the locales
+        run: bun -e "for (const file of ['plugin.toml', 'init.js', 'app.js', 'locales/en.json', 'locales/de.json']) require('node:fs').statSync('dist/gui/' + file)"
 
   # One stable name for branch protection. Require this check instead of the three matrix entries, so
   # changing the matrix never leaves a required check that no longer exists.
