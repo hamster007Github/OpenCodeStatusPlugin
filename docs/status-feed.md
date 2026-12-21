@@ -11,8 +11,9 @@ behind <https://status.opencode.ai>.
 
 - Public, no key, no credentials.
 - `Cache-Control: public, max-age=15`.
-- **No CORS header**, so a browser window cannot call it. Only the plugin's server part fetches it;
-  windows read the server's cache over RPC.
+- **No CORS header**, so a browser window cannot call it. The desktop's app half fetches it with the
+  host's native HTTP client and the CLI with its runtime's `fetch`; windows read the app half's view
+  from the plugin store.
 - The status page's HTML is never parsed. If a field is missing, the parser handles it; it does not
   fall back to reading the page.
 

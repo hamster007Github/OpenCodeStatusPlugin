@@ -7,6 +7,20 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Breaking: the plugin has no server part anymore.** The desktop and the CLI poll the public status
+  feed themselves, so the status no longer depends on which OpenCode server a session runs on:
+  - In OpenCode Desktop a new app half polls once per app through the app's HTTP client and shares
+    the result with every window through the plugin's in-memory store. Windows only render it.
+  - In the CLI the TUI part polls by itself with the runtime's `fetch`.
+  - Sessions on a WSL or remote server now show the same status as local ones. This replaces the
+    RPC path that failed there with `Remote plugin cannot target server "local"` or
+    `RPC is unavailable`.
+  - The desktop part declares the `network` capability instead of `server-write`; the desktop asks
+    for the new permission once.
+  - Removed: the server part (`src/index.ts`), the RPC contract and its `opencode-status-plugin/rpc`
+    export, the `changed` event, and the window's RPC retry and backoff logic.
+  - The configuration and the plugin entry are unchanged; the same `opencode.json(c)` entry loads the
+    desktop part and the CLI part.
 - The agent's project permissions are a deny-list instead of an allow-list: shell, read and edit are
   allowed by default, and destructive commands, dependency changes and the status page's HTML are the
   exceptions. Remote git and publishing stay denied as policies. Development tooling only; the

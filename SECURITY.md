@@ -2,8 +2,9 @@
 
 ## What this plugin touches
 
-- It reads `https://status.opencode.ai/api/status` over HTTPS from the OpenCode server part. The
-  endpoint is public and needs no key.
+- It reads `https://status.opencode.ai/api/status` over HTTPS: in OpenCode Desktop from the plugin's
+  app half, through the app's HTTP client (the `network` capability), and in the CLI from the TUI
+  part. The endpoint is public and needs no key. It calls no OpenCode server.
 - It sends no credentials, no session content and no prompts. It has no account, no token and no
   configuration file with secrets.
 - It stores display preferences in the app's plugin storage, under the plugin's own key.

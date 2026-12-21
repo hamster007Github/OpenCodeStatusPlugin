@@ -14,7 +14,7 @@
 
 - [ ] An unknown state, a missing field or a failed fetch still reads as unknown or stale, never operational
 - [ ] No scraping, no credentials, no second data source
-- [ ] No window timer that fetches or polls (the one redraw tick makes no request); the server part still owns the poller
+- [ ] No window timer that fetches or polls (the one redraw tick makes no request); the app half and the CLI own the poller
 - [ ] The pill is still one line
 
 ## Documentation

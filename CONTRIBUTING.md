@@ -18,7 +18,7 @@ its own, with a note in the README.
 bun install          # creates bun.lock; commit it
 bun run typecheck
 bun test
-bun run build        # emits dist/gui/: plugin.toml, init.js and locales/
+bun run build        # emits dist/gui/: plugin.toml, init.js, app.js and locales/
 ```
 
 For the window loop:
@@ -27,8 +27,7 @@ For the window loop:
 bun run dev          # rebuilds dist/gui/ on every change; start the app with --plugin-hot
 ```
 
-The server part does not hot-reload. Change its source and reload OpenCode, or remove and re-add the
-plugin.
+The TUI part does not hot-reload. Change its source and restart `opencode`.
 
 ## Load it locally
 
@@ -40,9 +39,9 @@ Add the folder to the **global** `opencode.json(c)`, so every window gets the GU
 }
 ```
 
-Then open **Settings → Extensions → Plugins** and check that the plugin loaded. A plugin whose
-server part fails to load has no GUI, so an empty row there usually means the server part threw
-during setup.
+Then open **Settings → Extensions → Plugins** and check that the plugin loaded, and approve the
+`network` permission the desktop asks for. Without it the app half cannot fetch, and the pill says
+after 30 seconds that no status arrived.
 
 List the plugin in one place only: the **global** config. A second entry in the project config loads
 another instance with the same id, and the desktop app reports the plugin as failed.
@@ -50,16 +49,15 @@ another instance with the same id, and the desktop app reports the plugin as fai
 ## Layout
 
 ```text
-src/index.ts        server part: one poller, cache, RPC
-src/rpc.ts          the contract between server and windows
-gui/plugin.toml     the window half's Psychoscript manifest
+gui/plugin.toml     the desktop half's Psychoscript manifest
+src/psy/app.ts      the app half: the desktop's poller, one per app process
 src/psy/            the window half: setup, pill, panel, settings, notifications
 src/i18n.ts         English and German dictionaries
 src/tui.tsx         ./tui entry
 src/tui/            CLI controller, footer mark, detail, notifications, copy
 src/copy.ts         labels shared by the window and the CLI
-src/status/         types, fetch, normalisation, selectors, formatting, marks
-test/               tests for the status domain and the TUI controller
+src/status/         types, fetch, the shared poller, normalisation, selectors, formatting, marks
+test/               tests for the status domain, the poller, both desktop bundles and the TUI
 ```
 
 ## Invariants
@@ -69,8 +67,9 @@ The contract is [`AGENTS.md`](AGENTS.md); these are the ones a pull request is j
 - The upstream payload is untrusted. An unknown state, a missing field or a failed fetch becomes
   `unknown` or `stale`. Never render it as `operational`.
 - No scraping, no credentials, no second data source. `https://status.opencode.ai/api/status` is the
-  only source, and only the server part may fetch it.
-- One poller per OpenCode server. Windows read the cache over RPC and set no status timer.
+  only source. The desktop's app half and the CLI fetch it; a window never does.
+- One poller per process. Windows read the app half's view from the plugin store, call no server
+  and set no status timer.
 - The pill stays one line. Detail belongs in the panel.
 - The watched scope is configuration: options and the settings store. Never hard-code a service or a
   model list in a surface.
