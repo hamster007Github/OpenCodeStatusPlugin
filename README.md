@@ -330,7 +330,6 @@ post-publish checks are in [`docs/releasing.md`](https://github.com/hamster007Gi
 
 - [ ] A load in OpenCode Desktop on Linux or macOS
 - [ ] A session on a remote server other than WSL (WSL sessions are verified)
-- [ ] A WSL or remote session while that server is unreachable
 
 ## Contributing
 
