@@ -75,8 +75,8 @@ runs on, and the desktop needs `network` instead of `server-write`.
   (`max-age=15`, polling every 60 s).
 - The refresh request travels through a store, and the host does not promise that `Changed` reaches
   the app half, so the app half also watches the value every 2 seconds.
-- The remote copy's lifecycle belongs to the host: whether it keeps polling while its server is
-  unreachable is not verified. The poller abandons a request the host never settles.
+- The poller abandons a request the host never settles, for example while a remote server
+  reconnects.
 - Breaking change: the `opencode-status-plugin/rpc` export and the server entry are gone.
 
 ## Refresh
@@ -140,8 +140,7 @@ flowchart LR
   The status works whichever config carries the plugin; with both configured, the desktop polls once
   per copy.
 - The remote copy's request still goes from the desktop straight to the feed, not through the WSL or
-  remote server. Whether the desktop keeps a remote copy running while its server is unreachable is
-  up to the host and not yet verified.
+  remote server.
 
 ## The poller
 
