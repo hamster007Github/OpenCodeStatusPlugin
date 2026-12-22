@@ -4,6 +4,7 @@ import { LIGHT_KEYS, mergeLights } from "../status/lights"
 import {
   NOTIFY_LEVELS,
   SERVICE_IDS,
+  debugEnabled,
   effectiveScope,
   notifyLevel,
   showHistory,
@@ -42,6 +43,7 @@ export interface SettingsDeps {
   setPrefs: (patch: PrefsValue) => void
   setLight: (key: LightKey, value: string) => void
   refresh: () => void
+  saveDiagnostics: () => void
 }
 
 export function renderSettings(d: SettingsDeps) {
@@ -184,6 +186,21 @@ export function renderSettings(d: SettingsDeps) {
       ),
     ]),
     note(t("settings.note")),
+
+    heading(t("settings.debug")),
+    ui.settingsList({ id: "debug" }, [
+      toggle(
+        "debug-recording",
+        t("settings.debug.recording"),
+        debugEnabled(d.options, d.prefs),
+        (on) => d.setPrefs({ debug: on }),
+        t("settings.debug.recording.description"),
+      ),
+      ui.settingsRow(
+        { id: "debug-report", title: t("settings.debug.report"), description: t("settings.debug.report.description") },
+        ui.button({ text: t("settings.debug.save"), size: "small", onPress: d.saveDiagnostics }),
+      ),
+    ]),
 
     heading(t("settings.cli")),
     note(t("settings.cli.note")),

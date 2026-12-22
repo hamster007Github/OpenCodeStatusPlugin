@@ -10,6 +10,7 @@ describe("resolveOptions", () => {
     expect(options.showSpeed).toBe(true)
     expect(options.showIncidents).toBe(true)
     expect(options.showHistory).toBe(true)
+    expect(options.debug).toBe(false)
     expect(options.intervalSeconds).toBe(60)
     expect(options.staleAfterSeconds).toBe(180)
     expect(options.notify).toBe("off")

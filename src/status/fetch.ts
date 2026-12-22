@@ -6,7 +6,8 @@
  * is read: the JSON endpoint is the only source.
  */
 
-export type FetchResult = { ok: true; payload: unknown } | { ok: false; error: string }
+/** `status` is the HTTP status where the client reports one; only the debug recording reads it. */
+export type FetchResult = { ok: true; payload: unknown; status?: number } | { ok: false; error: string; status?: number }
 
 const DEFAULT_TIMEOUT_MS = 10_000
 

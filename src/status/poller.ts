@@ -12,6 +12,14 @@ import type { StatusSnapshot, StatusView } from "./types"
  * The interval is a plain `setInterval`, not a chain of timeouts, so a suspended host cannot leave it
  * quiet: the next tick after a wake-up polls again.
  */
+export type PollTrigger = "start" | "interval" | "refresh"
+
+/** What a poll did, for the debug recording. `poll` numbers the attempts. */
+export type PollEvent =
+  | { type: "start" | "join"; poll: number; trigger: PollTrigger }
+  | { type: "end" | "late"; poll: number; ms: number; ok: boolean; status?: number | undefined; error?: string | undefined }
+  | { type: "abandon"; poll: number; ms: number }
+
 export interface PollerInput {
   /** Fetches the feed. The desktop passes the host's HTTP client, the CLI the runtime's `fetch`. */
   fetch: () => Promise<FetchResult>
@@ -26,6 +34,8 @@ export interface PollerInput {
   abandonAfterSeconds?: number
   /** Called with the new view after every attempt. */
   onView: (view: StatusView) => void
+  /** Observes the attempts; it must not throw. */
+  onEvent?: (event: PollEvent) => void
   now?: () => number
   setInterval?: (callback: () => void, ms: number) => unknown
   clearInterval?: (id: unknown) => void
@@ -35,7 +45,7 @@ export interface Poller {
   /** The current view; `undefined` until the first attempt finished. */
   view(): StatusView | undefined
   /** Polls now. A poll already in flight is joined instead of starting a second one. */
-  poll(): Promise<void>
+  poll(trigger?: PollTrigger): Promise<void>
   stop(): void
 }
 
@@ -70,10 +80,14 @@ export function createPoller(input: PollerInput): Poller {
   // Each poll carries its generation; an abandoned poll that answers late is ignored.
   let generation = 0
 
-  const poll = (): Promise<void> => {
+  const poll = (trigger: PollTrigger = "refresh"): Promise<void> => {
     if (stopped) return Promise.resolve()
     if (inflight) {
-      if (now() - startedAt < abandonAfterMs) return inflight
+      if (now() - startedAt < abandonAfterMs) {
+        input.onEvent?.({ type: "join", poll: generation, trigger })
+        return inflight
+      }
+      input.onEvent?.({ type: "abandon", poll: generation, ms: now() - startedAt })
       // The poll never answered: record that, so the view does not sit on an old check age.
       inflight = null
       error = "the status request did not answer"
@@ -82,8 +96,10 @@ export function createPoller(input: PollerInput): Poller {
     }
 
     const mine = ++generation
-    startedAt = now()
-    checkedAt = startedAt
+    const began = now()
+    startedAt = began
+    checkedAt = began
+    input.onEvent?.({ type: "start", poll: mine, trigger })
     const current = (async () => {
       let result: FetchResult
       try {
@@ -91,7 +107,11 @@ export function createPoller(input: PollerInput): Poller {
       } catch (cause) {
         result = { ok: false, error: cause instanceof Error && cause.message ? cause.message : "request failed" }
       }
-      if (stopped || mine !== generation) return
+      if (stopped) return
+      if (mine !== generation) {
+        input.onEvent?.({ type: "late", poll: mine, ms: now() - began, ok: result.ok, status: result.status })
+        return
+      }
 
       const parsed = result.ok ? parsePayload(result.payload) : null
       if (parsed) {
@@ -102,6 +122,7 @@ export function createPoller(input: PollerInput): Poller {
         error = result.ok ? "the status feed did not look like a status document" : result.error
       }
       attempted = true
+      input.onEvent?.({ type: "end", poll: mine, ms: now() - began, ok: error === null, status: result.status, error: error ?? undefined })
       input.onView(view()!)
     })().finally(() => {
       if (inflight === current) inflight = null
@@ -111,8 +132,8 @@ export function createPoller(input: PollerInput): Poller {
     return current
   }
 
-  const timer = every(() => void poll(), Math.max(1, input.intervalSeconds) * 1000)
-  void poll()
+  const timer = every(() => void poll("interval"), Math.max(1, input.intervalSeconds) * 1000)
+  void poll("start")
 
   return {
     view,

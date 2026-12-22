@@ -5,6 +5,18 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Added
+
+- Debug recording for the desktop, off by default: the `debug` option, or a switch on the settings page
+  that works without a reload. It keeps the latest polls, store updates and timer gaps in memory.
+- The command `provider-status.diagnostics`, its slash form `/provider-status-diagnostics` and a button on
+  the settings page save a diagnostics report in the plugin's data folder and copy it to the clipboard. Nothing is sent, and no new permission is needed.
+
+### Changed
+
+- The README recommends `cli.json` instead of `opencode.jsonc` for the CLI on WSL and remote machines, so
+  the desktop does not run a second copy with its own version and status data in those sessions.
+
 ## [0.3.0] - 2026-12-21
 
 ### Changed

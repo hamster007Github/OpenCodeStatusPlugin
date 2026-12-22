@@ -139,6 +139,10 @@ flowchart LR
 - Each copy has its own app half and its own store, and a window reads the copy it was loaded with.
   The status works whichever config carries the plugin; with both configured, the desktop polls once
   per copy.
+- With both configured, a WSL session runs the WSL copy, not the Windows one (observed with Desktop
+  2.6.6: a command that only the Windows copy had was missing there). The copies can differ in version
+  and options, and after a switch the pill can briefly show the other copy's old view. The README
+  therefore recommends `opencode.jsonc` on the desktop's machine and `cli.json` for the CLI elsewhere.
 - The remote copy's request still goes from the desktop straight to the feed, not through the WSL or
   remote server.
 
@@ -156,6 +160,24 @@ flowchart LR
   host lost, for example while a remote server reconnected, cannot silence the poller.
 - **Last good snapshot.** A failed attempt keeps the previous snapshot and records the error, so the
   selectors call it stale. An error never turns into health.
+
+## Debug recording
+
+`src/status/diag.ts` keeps what each desktop half did in a ring buffer of 500 entries. It is off by
+default; the `debug` option sets the start value and the settings page overrides it.
+
+- **The switch needs no reload.** A reload can clear the fault that is being looked for. The app half
+  reads the `prefs` store on `Changed` and on its 2-second watch, the window on its 5-second tick.
+- **App half:** setup, dispose, every poll with trigger, duration, HTTP status and error, every write to
+  `cache`, and gaps of its watch timer. It shares them, with a heartbeat every 10 seconds, through the
+  in-memory store `diag-app`. The store is `null` while the recording is off.
+- **Window half:** every view it loaded, gaps of its timer, focus, visibility and refresh requests, and
+  `change-missed`: the `cache` store has a newer version than the one the window loaded.
+- **It only observes.** A missed change is recorded, not repaired, and the report triggers no poll.
+- **The report** compares the window's view with the store's view, and adds both buffers and the plugin's
+  own console lines. It replaces custom addresses and file paths, and never contains the snapshot. The user's command copies it and
+  saves it in the plugin's data folder (`App.WriteDataFileAsync`); if saving fails, the copy remains. The
+  downloads folder is not used, because `Workspace.SaveDownloadAsync` needs `workspace-write`.
 
 ## Facts the code keeps
 
@@ -177,12 +199,12 @@ flowchart LR
 | Path | What it is |
 | --- | --- |
 | `gui/plugin.toml` | The desktop half's Psychoscript manifest; `./gui-experimental` points at its built copy in `dist/gui/`. |
-| `src/psy/app.ts` | The app half: the desktop's poller and the `cache` and `refresh` stores. |
+| `src/psy/app.ts` | The app half: the desktop's poller and the `cache`, `refresh` and `diag-app` stores. |
 | `src/psy/init.ts`, `panel.ts`, `settings.ts`, `notify.ts` | The window half: setup, pill and command; side panel; settings page; notifications. |
 | `src/psy/stores.ts` | The store names both halves share. |
 | `src/tui.tsx` | The `./tui` entry. |
 | `src/tui/` | CLI controller (its poller), footer mark, detail dialogs, notifications and copy. |
-| `src/status/` | The status domain: types, fetch, the shared poller, parsing, watched-scope selectors, formatting and the shared severity mark. |
+| `src/status/` | The status domain: types, fetch, the shared poller, parsing, watched-scope selectors, formatting, the shared severity mark and the debug recording (`diag.ts`). |
 | `src/copy.ts` | Translator-based labels shared by the window and the CLI. |
 | `src/i18n.ts` | The English and German dictionaries; the build writes them to `dist/gui/locales/`, and the CLI reads them directly. |
 | `scripts/build-gui.ts` | Builds `init.js` and `app.js`, one plain bundle each; the modules the app provides stay `require` calls. |

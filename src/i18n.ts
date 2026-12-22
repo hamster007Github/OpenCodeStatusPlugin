@@ -57,6 +57,7 @@ export const en: Record<string, string> = {
   "panel.failedHint": "The endpoint did not answer. The panel keeps the last good snapshot.",
 
   "command.open": "Open provider status",
+  "command.diagnostics": "Provider status: save diagnostics",
 
   "settings.title": "Provider status",
   "settings.description": "Which services and models the pill and the panel show.",
@@ -94,6 +95,14 @@ export const en: Record<string, string> = {
   "settings.checked": "Last check",
   "settings.refresh": "Check now",
   "settings.note": "These settings override the plugin options in this app.",
+  "settings.debug": "Troubleshooting",
+  "settings.debug.recording": "Debug recording",
+  "settings.debug.recording.description": "Keeps the latest checks and timer events in memory until the app closes. Switching it off deletes them.",
+  "settings.debug.report": "Diagnostics report",
+  "settings.debug.report.description": "Saves a text report in the plugin's data folder, opens that folder and copies the report to the clipboard. Nothing is sent. Without the recording it has no history.",
+  "settings.debug.save": "Save report",
+  "settings.debug.saved": "Diagnostics saved and copied",
+  "settings.debug.notSaved": "Diagnostics copied, but not saved as a file",
   "settings.cli": "CLI",
   "settings.cli.note": "The terminal footer and its notifications come from the plugin options (tuiHomeFooter, tuiPromptFooter, tuiNotify) in opencode.jsonc. They are not edited here.",
 }
@@ -153,6 +162,7 @@ export const de: Record<string, string> = {
   "panel.failedHint": "Der Endpunkt antwortet nicht. Der Bereich behält den letzten guten Stand.",
 
   "command.open": "Anbieterstatus öffnen",
+  "command.diagnostics": "Anbieterstatus: Diagnose speichern",
 
   "settings.title": "Anbieterstatus",
   "settings.description": "Welche Dienste und Modelle Pille und Bereich zeigen.",
@@ -190,6 +200,14 @@ export const de: Record<string, string> = {
   "settings.checked": "Letzte Prüfung",
   "settings.refresh": "Jetzt prüfen",
   "settings.note": "Diese Einstellungen überschreiben die Plugin-Optionen in dieser App.",
+  "settings.debug": "Fehlersuche",
+  "settings.debug.recording": "Debug-Aufzeichnung",
+  "settings.debug.recording.description": "Behält die letzten Prüfungen und Timer-Ereignisse im Speicher, bis die App schließt. Ausschalten löscht sie.",
+  "settings.debug.report": "Diagnosebericht",
+  "settings.debug.report.description": "Speichert einen Textbericht im Datenordner des Plugins, öffnet den Ordner und kopiert den Bericht in die Zwischenablage. Es wird nichts gesendet. Ohne Aufzeichnung fehlt der Verlauf.",
+  "settings.debug.save": "Bericht speichern",
+  "settings.debug.saved": "Diagnose gespeichert und kopiert",
+  "settings.debug.notSaved": "Diagnose kopiert, aber nicht als Datei gespeichert",
   "settings.cli": "CLI",
   "settings.cli.note": "Terminal-Fußzeile und ihre Benachrichtigungen kommen aus den Plugin-Optionen (tuiHomeFooter, tuiPromptFooter, tuiNotify) in opencode.jsonc. Sie werden hier nicht bearbeitet.",
 }

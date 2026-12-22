@@ -73,6 +73,15 @@ body:
         Optional. The response of https://status.opencode.ai/api/status around the time of the
         report. Remove anything you do not want public; the feed itself carries no account data.
 
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics report
+      description: >-
+        Optional, desktop only. The text from the command "Provider status: save diagnostics", taken while
+        the problem is visible. The README section "Report a problem" explains it. Read it before you post it.
+      render: text
+
   - type: checkboxes
     id: checks
     attributes:

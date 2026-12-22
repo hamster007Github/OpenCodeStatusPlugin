@@ -28,12 +28,12 @@ layout, the GUI SDK and hooks, use the global `opencode` skill and the V2 docs i
    the scope without a reload; the shared selector applies it.
 2. **Window half** (`src/psy/`, manifest `gui/plugin.toml`, built to `dist/gui/`, the
    `./gui-experimental` entry) — a Psychoscript plugin for OpenCode Desktop 2.6 and later: the
-   composer pill, the side panel, the settings page, the `provider-status.open` command and the
-   opt-in notifications. The window renders the view it reads from the `cache` store and redraws
-   when it changes; it never fetches the status endpoint and never calls a server.
+   composer pill, the side panel, the settings page, the `provider-status.open` command, the
+   diagnostics report, and the opt-in notifications. The window renders the view it reads from the
+   `cache` store and redraws when it changes; it never fetches the status endpoint and never calls a server.
 3. **Status domain** (`src/status/`) — types, fetch, normalisation, selectors and the shared poller
    (`poller.ts`) that the app half and the TUI part both run. The rule that unknown is never
-   operational lives here.
+   operational lives here. `diag.ts` holds the desktop's opt-in debug recording and its report.
 4. **Live API contract check** (`scripts/api-contract.ts`, not shipped) — a separate scheduled tool
    that feeds the live payload through the real fetch, parser and scope selector. It reports an
    unreachable endpoint as inconclusive and fails only when the payload breaks the contract.
@@ -92,7 +92,9 @@ never `operational`.
 - A plugin configured on the app's own server is a local plugin; one configured only on a WSL or
   remote server reaches the desktop as a remote plugin. Both get their own app half and their own
   in-memory store, and each window reads the copy it was loaded with, so the status works whichever
-  config carries the plugin. With both configured, the desktop polls once per copy.
+  config carries the plugin. With both configured, the desktop polls once per copy, and a session
+  on that server runs the server's copy. Recommend `opencode.jsonc` on the desktop's machine and
+  `cli.json`, which only the terminal reads, for the CLI on a WSL or remote machine.
 - `./gui-experimental` is `dist/gui/plugin.toml` with `init.js`, `app.js` and `locales/` beside it,
   built by `scripts/build-gui.ts`. Each script is one plain bundle: the status domain is bundled in,
   the modules the app provides (`@opencode/plugin`, `@opencode/ui`) stay `require` calls.
@@ -119,6 +121,10 @@ These describe what the plugin is; a change that breaks one is not a feature.
 - **Never claim health the data does not support.** Unknown, stale and failed lookups are shown as
   unknown or stale, never as operational.
 - **The pill stays compact.** One line, readable without a tooltip. Detail belongs in the panel.
+- **The debug recording only observes.** It is off by default (`debug` option, overridden by the settings
+  page without a reload), lives in memory, polls and repairs nothing, and sends nothing. The
+  report is written to the plugin's data folder only when the user asks for it, and holds no feed content,
+  custom address or file path.
 - **The watched scope is configuration, not code.** Services, models and display switches come from
   the plugin options and the settings store. Read `ctx.options` and the settings store where they
   are used; a changed option reloads the plugin.
