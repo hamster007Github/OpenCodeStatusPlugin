@@ -376,7 +376,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
         // Unknown and stale never look healthy.
         tone: stale ? "warning" : toneOf(state),
         title: words.join(" · "),
-        rows: menuRows(view, scoped, scope.services),
+        rows: menuRows(view, scoped, scope.services, stale),
       }
   }
 
@@ -432,8 +432,14 @@ __out.half = plugin.defineWindow((ctx: any) => {
   /**
    * The menu always has rows, so a click always opens something. A missing answer says why, a scope the
    * feed does not know says which services it looked for, and the age of the last check closes the list.
+   * After a failed check the old rows stay, with the error and the age of the last good check.
    */
-  function menuRows(current: StatusView, scoped: ReturnType<typeof scopeStatus> | undefined, watched: readonly string[]) {
+  function menuRows(
+    current: StatusView,
+    scoped: ReturnType<typeof scopeStatus> | undefined,
+    watched: readonly string[],
+    stale: boolean,
+  ) {
     const rows: Array<{ id: string; label: string; detail?: string; icon: string; tone?: string }> = []
 
     if (!scoped) {
@@ -441,29 +447,43 @@ __out.half = plugin.defineWindow((ctx: any) => {
     } else if (scoped.services.length === 0) {
       rows.push({ id: "empty", label: `${watched.join(", ")} · ${t("pill.noMatch")}`, icon: "status", tone: "warning" })
     } else {
-      rows.push(...serviceRows(scoped.services))
+      rows.push(...serviceRows(scoped.services, stale))
     }
 
+    // Without a snapshot the first row already is the error.
+    if (scoped && current.error !== null) {
+      rows.push({ id: "error", label: t("panel.failed"), detail: current.error, icon: "status", tone: "warning" })
+    }
+
+    const age = (at: number) => formatAge(Math.max(0, Date.now() - at))
     rows.push({
       id: "checked",
-      label: current.fetchedAt === null ? t("panel.never") : `${t("panel.checked")} ${formatAge(Date.now() - current.fetchedAt)}`,
+      label: current.checkedAt === null ? t("panel.never") : `${t("panel.checked")} ${age(current.checkedAt)}`,
       icon: "status",
+      tone: stale ? "warning" : undefined,
     })
+    if (current.error !== null && current.fetchedAt !== null) {
+      rows.push({ id: "last-good", label: `${t("panel.lastGood")} ${age(current.fetchedAt)}`, icon: "status", tone: "warning" })
+    }
 
     return rows
   }
 
   /** One row per watched service, with its state and reason. */
-  function serviceRows(services: NonNullable<ReturnType<typeof scopeStatus>>["services"]) {
+  function serviceRows(services: NonNullable<ReturnType<typeof scopeStatus>>["services"], stale: boolean) {
     return services.map((service) => ({
       id: service.service,
       label: serviceLabel(t, service.service),
-      detail:
-        service.reason === "none"
-          ? stateWord(t, service.state)
-          : `${stateWord(t, service.state)} · ${reasonWord(t, service.reason)}`,
-      icon: service.state === "operational" ? "circle-check" : "status",
-      tone: toneOf(service.state),
+      detail: [
+        stateWord(t, service.state),
+        service.reason === "none" ? null : reasonWord(t, service.reason),
+        stale ? t("state.stale") : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      // Stale data never looks healthy: no green check, a warning tone.
+      icon: service.state === "operational" && !stale ? "circle-check" : "status",
+      tone: stale ? "warning" : toneOf(service.state),
     }))
   }
 })

@@ -22,6 +22,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The desktop no longer sits on an old status after you come back to a window or switch to a session on a
   WSL or remote server that brings its own copy of the plugin. When the last check is older than the poll
   interval, the window asks for a new one at once, and a stale pill shows `…` until the answer arrives.
+- The pill menu no longer shows stale data with a green check. After a failed check it names the error, and
+  "checked" is the age of the last check instead of the last successful one, which has its own row.
 
 ## [0.3.0] - 2026-12-21
 

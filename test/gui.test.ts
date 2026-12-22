@@ -130,7 +130,7 @@ interface Pill {
   id: string
   renderMenu?: (view: unknown, props: { sessionId: string; directory: string }) => Node | null | undefined
   show: (props: { sessionId: string; directory: string }) =>
-    | { label: string; tone?: string; title?: string; rows?: Array<{ id: string; label: string }> }
+    | { label: string; tone?: string; title?: string; rows?: Array<{ id: string; label: string; detail?: string; icon?: string; tone?: string }> }
     | undefined
 }
 
@@ -513,6 +513,30 @@ describe("the window bundle", () => {
     const rows = pills[0]!.show({ sessionId: "s", directory: "/" })?.rows ?? []
 
     expect(rows.map((row) => row.id)).toEqual(["go", "checked"])
+  })
+
+  test("the menu never shows stale data as healthy", async () => {
+    const props = { sessionId: "s", directory: "/" }
+    const fresh = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    expect(fresh.pills[0]!.show(props)!.rows![0]).toMatchObject({ id: "go", detail: "operational", icon: "circle-check", tone: "success" })
+
+    const old = await mount({ ok: true, status: 200, json: healthy(Date.now() - 3_600_000), text: "" })
+    const rows = old.pills[0]!.show(props)!.rows!
+    expect(rows.map((row) => row.id)).toEqual(["go", "checked"])
+    expect(rows[0]).toMatchObject({ detail: "operational · stale", icon: "status", tone: "warning" })
+    expect(rows[1]!.tone).toBe("warning")
+  })
+
+  test("after a failed check the menu names the error, and tells the last check from the last good one", async () => {
+    const now = Date.now()
+    const view = { ...healthy(now - 720_000), checkedAt: now - 5000, error: "HTTP 503" }
+    const { pills } = await mount({ ok: true, status: 200, json: view, text: "" }, {}, () => now)
+    const rows = pills[0]!.show({ sessionId: "s", directory: "/" })!.rows!
+
+    expect(rows.map((row) => row.id)).toEqual(["go", "error", "checked", "last-good"])
+    expect(rows[1]).toMatchObject({ label: english["panel.failed"], detail: "HTTP 503" })
+    expect(rows[2]!.label).toBe("checked 5 s")
+    expect(rows[3]!.label).toBe("last good check 12 min")
   })
 
   test("says so when the feed has none of the watched services, instead of an empty menu", async () => {
