@@ -41,6 +41,8 @@ const REDRAW_MS = 5000
 const REFRESH_TIMEOUT_MS = 25000
 /** With no view from the app half by then, the window says so instead of staying blank. */
 const COLD_TIMEOUT_MS = 30000
+/** The pill's mark while old data waits for a poll this window asked for. */
+const CHECKING_MARK = "…"
 /** A redraw that comes later than this is a gap in the debug recording. */
 const REDRAW_GAP_MS = 15000
 /** How many of the plugin's own console lines a report carries. */
@@ -124,17 +126,32 @@ __out.half = plugin.defineWindow((ctx: any) => {
     refreshingSince = Date.now()
     refreshStore.Set(refreshingSince)
     recorder.record("refresh-asked")
-    panel?.Refresh()
-    settings?.Refresh()
+    redrawAll()
   }
 
   const busy = () => refreshingSince !== 0
+
+  /**
+   * Asks for a poll when the user comes back to data older than one poll interval, instead of leaving an
+   * old status on screen until the next interval. A session on a WSL or remote server can run that
+   * server's own copy of the plugin, whose data may be old after a switch. One request at a time; an
+   * attempt that just failed is recent as well, so a dead network is not asked on every focus.
+   */
+  const refreshIfOld = (reason: string) => {
+    // Without a view the app half is only starting, and it polls at start by itself.
+    if (busy() || !view) return
+    const age = view.checkedAt === null ? null : Date.now() - view.checkedAt
+    if (age !== null && age <= view.intervalSeconds * 1000) return
+    recorder.record("refresh-old", { reason, ms: age })
+    refresh()
+  }
 
   Console.Log(`provider-status window half set up, contract ${ctx.contract}, options ${JSON.stringify(ctx.options)}`)
   syncDebug()
   recorder.record("setup")
   const watching = cache.Changed.Connect(load)
   load()
+  refreshIfOld("load")
 
   // The ages on screen and the stale check are functions of the clock, so the tick redraws them. It
   // also ends a refresh the app half never answered, and says so when no view arrived at all. It reads
@@ -176,8 +193,14 @@ __out.half = plugin.defineWindow((ctx: any) => {
     syncDebug()
     redrawAll()
   })
-  ctx.FocusChanged?.Connect((focused: boolean) => recorder.record("focus", { focused }))
-  ctx.services.App?.VisibilityChanged?.Connect((visible: boolean) => recorder.record("visibility", { visible }))
+  ctx.FocusChanged?.Connect((focused: boolean) => {
+    recorder.record("focus", { focused })
+    if (focused) refreshIfOld("focus")
+  })
+  ctx.services.App?.VisibilityChanged?.Connect((visible: boolean) => {
+    recorder.record("visibility", { visible })
+    if (visible) refreshIfOld("visible")
+  })
 
   /** This plugin's own console lines: a second channel, should the shared store itself be at fault. */
   const consoleLines = (): Array<{ level: string; message: string; count: number }> => {
@@ -338,15 +361,17 @@ __out.half = plugin.defineWindow((ctx: any) => {
       const lights = mergeLights(options.lights, overrides.lights)
       const scoped = view.snapshot ? scopeStatus(view.snapshot, scope) : undefined
       const stale = isStale(view, Date.now())
+      const checking = stale && busy()
       const state = scoped?.state ?? "unknown"
       const brand = t("pill.brand")
       const name = scopeLabel(t, scope.services)
 
       const words = [brand, name, stateWord(t, state)]
       if (stale) words.push(t("state.stale"))
+      if (checking) words.push(t("panel.checking"))
 
       return {
-        label: `${brand} [${name}] ${statusMark(state, stale, lights)}`,
+        label: `${brand} [${name}] ${checking ? CHECKING_MARK : statusMark(state, stale, lights)}`,
         icon: "status",
         // Unknown and stale never look healthy.
         tone: stale ? "warning" : toneOf(state),

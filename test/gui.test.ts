@@ -215,6 +215,8 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
   const files: Array<{ name: string; content: string }> = []
   const toasts: string[] = []
   const revealed: string[] = []
+  const focus: Array<(focused: boolean) => void> = []
+  const visibility: Array<(visible: boolean) => void> = []
   const disk: { error?: string } = {}
   const consoleLines: Array<{ plugin: string; level: string; message: string; count: number }> = []
   let refreshed = 0
@@ -233,6 +235,7 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
     I18n: { T: (key: string) => english[key] ?? key },
     System: { OpenExternal: () => undefined, CopyText: (text: string) => void copied.push(text), UtcOffset: () => 3600, Reveal: (path: string) => void revealed.push(path) },
     App: {
+      VisibilityChanged: { Connect: (callback: (visible: boolean) => void) => void visibility.push(callback) },
       PluginDataDir: () => "C:\\data\\provider-status",
       WriteDataFileAsync: async (name: string, content: string) => {
         if (disk.error) throw new Error(disk.error)
@@ -258,6 +261,7 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
     options,
     contract: "1.21",
     services,
+    FocusChanged: { Connect: (callback: (focused: boolean) => void) => void focus.push(callback) },
     AddComposerPill: (spec: Pill) => {
       pills.push(spec)
       return { Refresh: () => void refreshed++ }
@@ -311,6 +315,8 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
     files,
     toasts,
     revealed,
+    setFocus: (focused: boolean) => focus.forEach((callback) => callback(focused)),
+    setVisible: (visible: boolean) => visibility.forEach((callback) => callback(visible)),
     disk,
     consoleLines,
     stores,
@@ -612,6 +618,65 @@ describe("the window bundle", () => {
     now += 25_001
     ticks[0]!()
     expect(refresh()!.loading).toBe(false)
+  })
+
+  test("old data at load asks for a poll at once, and the pill says it is checking, never healthy", async () => {
+    const now = Date.now()
+    const window = await mount({ ok: true, status: 200, json: healthy(now - 600_000), text: "" }, {}, () => now)
+    const pill = () => window.pills[0]!.show({ sessionId: "s", directory: "/" })!
+
+    expect(window.refreshAsked()).toBe(now)
+    expect(pill().label).toEndWith("…")
+    expect(pill().tone).not.toBe("success")
+    expect(pill().title).toContain(english["panel.checking"]!)
+
+    window.publish({ ok: true, status: 200, json: healthy(now), text: "" })
+    expect(pill().tone).toBe("success")
+  })
+
+  test("a poll that fails or never answers ends the checking state as stale", async () => {
+    let now = Date.now()
+    const old = healthy(now - 600_000)
+    const failed = await mount({ ok: true, status: 200, json: old, text: "" }, {}, () => now)
+    const label = (window: typeof failed) => window.pills[0]!.show({ sessionId: "s", directory: "/" })!.label
+
+    failed.publish({ ok: true, status: 200, json: { ...old, checkedAt: now, error: "HTTP 503" }, text: "" })
+    expect(label(failed)).toEndWith("❔️")
+
+    const silent = await mount({ ok: true, status: 200, json: old, text: "" }, {}, () => now)
+    expect(label(silent)).toEndWith("…")
+    now += 25_001
+    silent.ticks[0]!()
+    expect(label(silent)).toEndWith("❔️")
+  })
+
+  test("coming back to the window asks only for data older than the interval, once at a time", async () => {
+    let now = Date.now()
+    const window = await mount({ ok: true, status: 200, json: healthy(now), text: "" }, {}, () => now)
+    const pill = () => window.pills[0]!.show({ sessionId: "s", directory: "/" })!
+
+    now += 60_000
+    window.setFocus(true)
+    window.setVisible(true)
+    expect(window.refreshAsked()).toBe(0)
+
+    // Older than the interval but not stale: the last state stays on screen while the poll runs.
+    now += 1
+    window.setFocus(false)
+    expect(window.refreshAsked()).toBe(0)
+    window.setVisible(true)
+    const asked = now
+    expect(window.refreshAsked()).toBe(asked)
+    expect(pill().tone).toBe("success")
+
+    now += 1000
+    window.setFocus(true)
+    expect(window.refreshAsked()).toBe(asked)
+
+    // The answer, even a failed one, is recent: the next focus does not ask again.
+    window.publish({ ok: true, status: 200, json: { ...healthy(now), error: "HTTP 503" }, text: "" })
+    window.setFocus(true)
+    expect(window.refreshAsked()).toBe(asked)
   })
 
   test("says so when the app half never reports, instead of staying blank", async () => {

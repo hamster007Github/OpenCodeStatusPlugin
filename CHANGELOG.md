@@ -17,6 +17,12 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The README recommends `cli.json` instead of `opencode.jsonc` for the CLI on WSL and remote machines, so
   the desktop does not run a second copy with its own version and status data in those sessions.
 
+### Fixed
+
+- The desktop no longer sits on an old status after you come back to a window or switch to a session on a
+  WSL or remote server that brings its own copy of the plugin. When the last check is older than the poll
+  interval, the window asks for a new one at once, and a stale pill shows `…` until the answer arrives.
+
 ## [0.3.0] - 2026-12-21
 
 ### Changed

@@ -110,6 +110,12 @@ also compares the value every 2 seconds. That reads memory and requests nothing,
 polls once, whichever path sees it first. A window that hears nothing within 25 seconds stops showing
 the spinner.
 
+**Old data asks for itself.** When a window loads, gains focus or becomes visible, and the last check is
+older than the poll interval, it sends the same request without a click. One request at a time: the
+answer, even a failed one, counts as a recent check. While the data is stale and the request runs, the
+pill shows `…` in the warning tone; without an answer it returns to the stale mark after 25 seconds.
+The debug recording notes each of these requests as `refresh-old`, with the event and the age.
+
 ## Local and remote copies
 
 The desktop reads plugins from `opencode.json(c)` on each server it connects to. A copy configured on

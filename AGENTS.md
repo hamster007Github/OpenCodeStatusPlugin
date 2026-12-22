@@ -117,7 +117,9 @@ These describe what the plugin is; a change that breaks one is not a feature.
 - **One poller per process.** The desktop's app half and each CLI poll; windows render. No window
   fetches the status endpoint, calls a server or polls on its own schedule. The window has one
   5-second timer: it redraws the ages on screen, ends a refresh the app half never answered, and
-  after 30 seconds without any view says so instead of staying blank. It makes no request.
+  after 30 seconds without any view says so instead of staying blank. It makes no request. A window
+  asks the app half for a poll only on a user action, or when it loads, gains focus or becomes visible
+  with a last check older than the poll interval.
 - **Never claim health the data does not support.** Unknown, stale and failed lookups are shown as
   unknown or stale, never as operational.
 - **The pill stays compact.** One line, readable without a tooltip. Detail belongs in the panel.

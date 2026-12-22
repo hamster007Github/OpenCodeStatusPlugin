@@ -83,6 +83,7 @@ One scale, used by every surface:
 | `outage` | 🔴 red | not usable |
 | `unknown` | `❔️` | the plugin does not know |
 | stale | `❔️` | the data is old |
+| stale, checking | `…` | desktop: the data is old and a new check is running |
 
 The pill shows the mark only; the words are in its accessible name, its menu rows and the panel, so
 colour is reinforcement and never the only signal. `unknown` and stale data never use the green
