@@ -130,7 +130,7 @@ interface Pill {
   id: string
   renderMenu?: (view: unknown, props: { sessionId: string; directory: string }) => Node | null | undefined
   show: (props: { sessionId: string; directory: string }) =>
-    | { label: string; tone?: string; title?: string; rows?: Array<{ id: string; label: string }> }
+    | { label: string; tone?: string; title?: string; rows?: Array<{ id: string; label: string; detail?: string; icon?: string; tone?: string }> }
     | undefined
 }
 
@@ -173,6 +173,7 @@ function toView(reply: Reply): unknown {
 function memoryStores() {
   const values = new Map<string, unknown>()
   const listeners = new Map<string, Array<() => void>>()
+  const versions = new Map<string, number>()
   const memory = (name: string, initial: unknown) => {
     if (!values.has(name)) values.set(name, initial)
     return {
@@ -180,8 +181,10 @@ function memoryStores() {
       Set: (value: unknown) => {
         if (values.get(name) === value) return
         values.set(name, value)
+        versions.set(name, (versions.get(name) ?? 0) + 1)
         for (const listener of listeners.get(name) ?? []) listener()
       },
+      Version: () => versions.get(name) ?? 0,
       Changed: {
         Connect: (callback: () => void) => {
           listeners.set(name, [...(listeners.get(name) ?? []), callback])
@@ -190,19 +193,32 @@ function memoryStores() {
       },
     }
   }
-  return { memory, values }
+  /** A write whose `Changed` never arrives. */
+  const setSilently = (name: string, value: unknown) => {
+    values.set(name, value)
+    versions.set(name, (versions.get(name) ?? 0) + 1)
+  }
+  return { memory, values, setSilently }
 }
 
-async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, now?: () => number) {
+async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, now?: () => number, options: Record<string, unknown> = {}) {
   const pills: Pill[] = []
   const panels: PanelSpec[] = []
   const pages: PanelSpec[] = []
-  const commands: Array<{ id: string; title: string; run: () => void }> = []
+  const commands: Array<{ id: string; title: string; slash?: { name: string }; run: () => void }> = []
   const notices: Array<{ id?: string; title: string; body?: string; variant?: string }> = []
   const ticks: Array<() => void> = []
   let stored: Record<string, unknown> = { ...initialPrefs }
   const opened: string[] = []
   const logs: string[] = []
+  const copied: string[] = []
+  const files: Array<{ name: string; content: string }> = []
+  const toasts: string[] = []
+  const revealed: string[] = []
+  const focus: Array<(focused: boolean) => void> = []
+  const visibility: Array<(visible: boolean) => void> = []
+  const disk: { error?: string } = {}
+  const consoleLines: Array<{ plugin: string; level: string; message: string; count: number }> = []
   let refreshed = 0
   const stores = memoryStores()
   stores.memory("cache", null).Set(toView(reply))
@@ -217,20 +233,35 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
       Memory: stores.memory,
     },
     I18n: { T: (key: string) => english[key] ?? key },
-    System: { OpenExternal: () => undefined },
+    System: { OpenExternal: () => undefined, CopyText: (text: string) => void copied.push(text), UtcOffset: () => 3600, Reveal: (path: string) => void revealed.push(path) },
+    App: {
+      VisibilityChanged: { Connect: (callback: (visible: boolean) => void) => void visibility.push(callback) },
+      PluginDataDir: () => "C:\\data\\provider-status",
+      WriteDataFileAsync: async (name: string, content: string) => {
+        if (disk.error) throw new Error(disk.error)
+        files.push({ name, content })
+      },
+    },
+    Toast: {
+      Success: (title: string, description?: string) => void toasts.push(`${title}|${description}`),
+      Info: (title: string, description?: string) => void toasts.push(`${title}|${description}`),
+    },
     Layout: { OpenPanel: (id: string) => void opened.push(id) },
     Notifications: { Notify: (spec: { id?: string; title: string; body?: string; variant?: string }) => void notices.push(spec) },
     Console: {
       Log: (...args: unknown[]) => void logs.push(args.join(" ")),
       Warn: (...args: unknown[]) => void logs.push(args.join(" ")),
       Error: (...args: unknown[]) => void logs.push(args.join(" ")),
+      Lines: () => consoleLines,
     },
   }
 
   const ctx = {
     id: "provider-status",
-    options: {},
+    options,
+    contract: "1.21",
     services,
+    FocusChanged: { Connect: (callback: (focused: boolean) => void) => void focus.push(callback) },
     AddComposerPill: (spec: Pill) => {
       pills.push(spec)
       return { Refresh: () => void refreshed++ }
@@ -280,6 +311,15 @@ async function mount(reply: Reply, initialPrefs: Record<string, unknown> = {}, n
     saved: () => stored,
     opened,
     logs,
+    copied,
+    files,
+    toasts,
+    revealed,
+    setFocus: (focused: boolean) => focus.forEach((callback) => callback(focused)),
+    setVisible: (visible: boolean) => visibility.forEach((callback) => callback(visible)),
+    disk,
+    consoleLines,
+    stores,
     refreshed: () => refreshed,
     publish,
     refreshAsked: () => stores.values.get("refresh"),
@@ -330,7 +370,8 @@ describe("the window bundle", () => {
   test("registers the open command, and it opens the panel", async () => {
     const { commands, opened } = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
 
-    expect(commands.map((command) => command.id)).toEqual(["open"])
+    expect(commands.map((command) => command.id)).toEqual(["open", "diagnostics"])
+    expect(commands[1]!.slash).toEqual({ name: "provider-status-diagnostics" })
     commands[0]!.run()
     expect(opened).toEqual(["status"])
   })
@@ -474,6 +515,30 @@ describe("the window bundle", () => {
     expect(rows.map((row) => row.id)).toEqual(["go", "checked"])
   })
 
+  test("the menu never shows stale data as healthy", async () => {
+    const props = { sessionId: "s", directory: "/" }
+    const fresh = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    expect(fresh.pills[0]!.show(props)!.rows![0]).toMatchObject({ id: "go", detail: "operational", icon: "circle-check", tone: "success" })
+
+    const old = await mount({ ok: true, status: 200, json: healthy(Date.now() - 3_600_000), text: "" })
+    const rows = old.pills[0]!.show(props)!.rows!
+    expect(rows.map((row) => row.id)).toEqual(["go", "checked"])
+    expect(rows[0]).toMatchObject({ detail: "operational · stale", icon: "status", tone: "warning" })
+    expect(rows[1]!.tone).toBe("warning")
+  })
+
+  test("after a failed check the menu names the error, and tells the last check from the last good one", async () => {
+    const now = Date.now()
+    const view = { ...healthy(now - 720_000), checkedAt: now - 5000, error: "HTTP 503" }
+    const { pills } = await mount({ ok: true, status: 200, json: view, text: "" }, {}, () => now)
+    const rows = pills[0]!.show({ sessionId: "s", directory: "/" })!.rows!
+
+    expect(rows.map((row) => row.id)).toEqual(["go", "error", "checked", "last-good"])
+    expect(rows[1]).toMatchObject({ label: english["panel.failed"], detail: "HTTP 503" })
+    expect(rows[2]!.label).toBe("checked 5 s")
+    expect(rows[3]!.label).toBe("last good check 12 min")
+  })
+
   test("says so when the feed has none of the watched services, instead of an empty menu", async () => {
     const view = healthy(Date.now())
     const feed = parsePayload({
@@ -579,6 +644,65 @@ describe("the window bundle", () => {
     expect(refresh()!.loading).toBe(false)
   })
 
+  test("old data at load asks for a poll at once, and the pill says it is checking, never healthy", async () => {
+    const now = Date.now()
+    const window = await mount({ ok: true, status: 200, json: healthy(now - 600_000), text: "" }, {}, () => now)
+    const pill = () => window.pills[0]!.show({ sessionId: "s", directory: "/" })!
+
+    expect(window.refreshAsked()).toBe(now)
+    expect(pill().label).toEndWith("…")
+    expect(pill().tone).not.toBe("success")
+    expect(pill().title).toContain(english["panel.checking"]!)
+
+    window.publish({ ok: true, status: 200, json: healthy(now), text: "" })
+    expect(pill().tone).toBe("success")
+  })
+
+  test("a poll that fails or never answers ends the checking state as stale", async () => {
+    let now = Date.now()
+    const old = healthy(now - 600_000)
+    const failed = await mount({ ok: true, status: 200, json: old, text: "" }, {}, () => now)
+    const label = (window: typeof failed) => window.pills[0]!.show({ sessionId: "s", directory: "/" })!.label
+
+    failed.publish({ ok: true, status: 200, json: { ...old, checkedAt: now, error: "HTTP 503" }, text: "" })
+    expect(label(failed)).toEndWith("❔️")
+
+    const silent = await mount({ ok: true, status: 200, json: old, text: "" }, {}, () => now)
+    expect(label(silent)).toEndWith("…")
+    now += 25_001
+    silent.ticks[0]!()
+    expect(label(silent)).toEndWith("❔️")
+  })
+
+  test("coming back to the window asks only for data older than the interval, once at a time", async () => {
+    let now = Date.now()
+    const window = await mount({ ok: true, status: 200, json: healthy(now), text: "" }, {}, () => now)
+    const pill = () => window.pills[0]!.show({ sessionId: "s", directory: "/" })!
+
+    now += 60_000
+    window.setFocus(true)
+    window.setVisible(true)
+    expect(window.refreshAsked()).toBe(0)
+
+    // Older than the interval but not stale: the last state stays on screen while the poll runs.
+    now += 1
+    window.setFocus(false)
+    expect(window.refreshAsked()).toBe(0)
+    window.setVisible(true)
+    const asked = now
+    expect(window.refreshAsked()).toBe(asked)
+    expect(pill().tone).toBe("success")
+
+    now += 1000
+    window.setFocus(true)
+    expect(window.refreshAsked()).toBe(asked)
+
+    // The answer, even a failed one, is recent: the next focus does not ask again.
+    window.publish({ ok: true, status: 200, json: { ...healthy(now), error: "HTTP 503" }, text: "" })
+    window.setFocus(true)
+    expect(window.refreshAsked()).toBe(asked)
+  })
+
   test("says so when the app half never reports, instead of staying blank", async () => {
     let now = Date.now()
     const { pills, ticks } = await mount(null, {}, () => now)
@@ -592,6 +716,85 @@ describe("the window bundle", () => {
     const shown = pills[0]!.show(props)
     expect(shown?.tone).not.toBe("success")
     expect(shown?.rows?.[0]?.label).toBe(english["panel.noData"])
+  })
+
+  const report = (window: { commands: Array<{ id: string; run: () => void }>; copied: string[] }) => {
+    window.commands.find((command) => command.id === "diagnostics")!.run()
+    return window.copied.at(-1)!
+  }
+
+  test("the diagnostics report works without a recording, and asks for no poll", async () => {
+    const window = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    window.ticks[0]!()
+    const text = report(window)
+
+    expect(text).toContain("recording: off")
+    expect(text).toContain("endpoint: official")
+    expect(text).not.toContain("recording-on")
+    expect(text).not.toContain("components")
+    expect(window.refreshAsked()).toBe(0)
+  })
+
+  test("the report is saved as a file and copied, and stays on the clipboard when saving fails", async () => {
+    const at = Date.UTC(2026, 11, 22, 13, 30, 5)
+    const window = await mount({ ok: true, status: 200, json: healthy(at), text: "" }, {}, () => at)
+    const text = report(window)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const name = "provider-status-2026-12-22-143005.txt"
+    expect(window.files).toEqual([{ name, content: text }])
+    expect(window.toasts).toEqual([`${english["settings.debug.saved"]}|C:\\data\\provider-status\\${name}`])
+    expect(window.revealed).toEqual([`C:\\data\\provider-status\\${name}`])
+
+    window.disk.error = "denied"
+    report(window)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(window.copied).toHaveLength(2)
+    expect(window.files).toHaveLength(1)
+    expect(window.revealed).toHaveLength(1)
+    expect(window.toasts.at(-1)).toBe(`${english["settings.debug.notSaved"]}|denied`)
+  })
+
+  test("a recording shows a change the window never heard about, and does not repair it", async () => {
+    const at = Date.now()
+    const window = await mount({ ok: true, status: 200, json: healthy(at), text: "" }, {}, undefined, { debug: true })
+
+    window.stores.setSilently("cache", healthy(at + 60_000))
+    window.ticks[0]!()
+    window.ticks[0]!()
+    const text = report(window)
+
+    expect(text.match(/change-missed/g)).toHaveLength(1)
+    expect(text).toContain(`window view:\n  store version: 1\n  checked: ${new Date(at).toISOString()}`)
+    expect(text).toContain(`store view:\n  store version: 2\n  checked: ${new Date(at + 60_000).toISOString()}`)
+  })
+
+  test("the switch on the settings page starts and clears the recording without a reload", async () => {
+    const window = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    const walk = (node: Node | null | undefined): Node[] =>
+      node ? [...(node.kind === "switch" ? [node] : []), ...(node.children ?? []).flatMap(walk)] : []
+    const toggle = () => walk(window.pages[0]!.render({}, {} as never)).find((node) => node.content === english["settings.debug.recording"])!
+
+    expect(toggle().checked).toBe(false)
+    toggle().change!({ checked: true })
+    expect(window.saved()).toEqual({ debug: true })
+    expect(report(window)).toContain("recording-on")
+
+    toggle().change!({ checked: false })
+    expect(report(window)).not.toContain("recording-on")
+  })
+
+  test("the report carries only this plugin's console lines", async () => {
+    const window = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
+    window.consoleLines.push(
+      { plugin: "provider-status", level: "warn", message: "own line\ntraceback", count: 2 },
+      { plugin: "other", level: "warn", message: "foreign line", count: 1 },
+    )
+    const text = report(window)
+
+    expect(text).toContain("warn: own line (x2)")
+    expect(text).not.toContain("traceback")
+    expect(text).not.toContain("foreign line")
   })
 
   test("declares the network capability for the app half, and no server access", () => {
@@ -611,16 +814,18 @@ describe("the window bundle", () => {
 })
 
 /** Runs the real app half (`dist/gui/app.js`) against a fake host with a scripted HTTP client. */
-async function mountApp(answers: Array<{ ok: boolean; status: number; json?: unknown; text?: string; error?: string }>) {
+async function mountApp(answers: Array<{ ok: boolean; status: number; json?: unknown; text?: string; error?: string }>, options: Record<string, unknown> = {}) {
   const stores = memoryStores()
+  let prefs: Record<string, unknown> = {}
   const requests: Array<{ url: string }> = []
   const ticks: Array<() => void> = []
-  let disposing: (() => void) | undefined
+  let disposing: ((reason?: string) => void) | undefined
   let stopped = 0
 
   const ctx = {
     id: "provider-status",
-    options: {},
+    options,
+    contract: "1.21",
     services: {
       Http: {
         FetchAsync: async (request: { url: string }) => {
@@ -629,7 +834,8 @@ async function mountApp(answers: Array<{ ok: boolean; status: number; json?: unk
           return { headers: {}, text: "", ...answer }
         },
       },
-      Store: { Memory: stores.memory },
+      // `Changed` never reaches the app half here: the watch has to see the switch.
+      Store: { Memory: stores.memory, Value: () => ({ Get: () => prefs, Changed: { Connect: () => undefined } }) },
       Console: { Log: () => undefined, Warn: () => undefined, Error: () => undefined },
     },
     Disposing: { Connect: (callback: () => void) => void (disposing = callback) },
@@ -659,7 +865,9 @@ async function mountApp(answers: Array<{ ok: boolean; status: number; json?: unk
     askRefresh: (at: number) => stores.memory("refresh", 0).Set(at),
     /** A window's write the app half sees in the value but never hears about through `Changed`. */
     askRefreshSilently: (at: number) => void stores.values.set("refresh", at),
-    dispose: () => disposing?.(),
+    dispose: (reason?: string) => disposing?.(reason),
+    setPrefs: (next: Record<string, unknown>) => void (prefs = next),
+    recording: () => stores.values.get("diag-app") as { beat: number | null; events: Array<{ event: string; data?: Record<string, unknown> }> } | null,
     stopped: () => stopped,
   }
 }
@@ -741,6 +949,33 @@ describe("the app half", () => {
     const { view } = await mountApp([{ ok: true, status: 200, text: JSON.stringify(feed) }])
 
     expect(view()?.snapshot).not.toBeNull()
+  })
+
+  test("records its polls only while the debug recording is on", async () => {
+    const quiet = await mountApp([{ ok: true, status: 200, json: feed }])
+    quiet.ticks[1]!()
+    expect(quiet.recording()).toBeNull()
+
+    const { recording, dispose } = await mountApp([{ ok: false, status: 503, error: "HTTP 503" }], { debug: true })
+    expect(recording()!.events.map((entry) => entry.event)).toEqual(["recording-on", "setup", "poll-start", "poll-end", "cache-set"])
+    expect(recording()!.events[2]!.data).toEqual({ poll: 1, trigger: "start" })
+    expect(recording()!.events[3]!.data).toMatchObject({ ok: false, status: 503, error: "HTTP 503" })
+
+    dispose("reload")
+    expect(recording()!.events.at(-1)).toMatchObject({ event: "dispose", data: { reason: "reload" } })
+  })
+
+  test("its watch follows the debug switch without a reload", async () => {
+    const { ticks, setPrefs, recording } = await mountApp([{ ok: true, status: 200, json: feed }])
+
+    setPrefs({ debug: true })
+    ticks[1]!()
+    expect(recording()!.events[0]!.event).toBe("recording-on")
+    expect(recording()!.beat).not.toBeNull()
+
+    setPrefs({ debug: false })
+    ticks[1]!()
+    expect(recording()).toBeNull()
   })
 
   test("stops its timers when the plugin goes away", async () => {

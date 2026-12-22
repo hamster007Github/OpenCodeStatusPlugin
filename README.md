@@ -13,11 +13,11 @@ detail, and a settings page that decides what is shown.
 
 | Surface | Content |
 | --- | --- |
-| Composer pill | One line: `OpenCode [scope] mark` — `OpenCode [Go] 🟢` operational, `OpenCode [Go] 🟡` degraded, `OpenCode [Go] 🔴` outage, `OpenCode [Go] ❔️` unknown or stale. Its menu lists the watched services with their state and reason, and opens the panel. |
+| Composer pill | One line: `OpenCode [scope] mark` — `OpenCode [Go] 🟢` operational, `OpenCode [Go] 🟡` degraded, `OpenCode [Go] 🔴` outage, `OpenCode [Go] ❔️` unknown or stale. Its menu lists the watched services with their state and reason, marks stale data, names the error after a failed check, and opens the panel. |
 | Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, and a stale warning. |
-| Settings page | Which services and models are watched, whether speed, incidents and history are shown, and when the plugin may notify. |
+| Settings page | Which services and models are watched, whether speed, incidents and history are shown, when the plugin may notify, and the debug recording. |
 | CLI/TUI | Footer mark `[Go] 🟢` — the desktop pill without the `OpenCode` prefix, because terminal width is limited — in both the home footer and the session prompt footer (each can be turned off) and `/provider-status`, which lists the watched services and drills into their models. Incidents are one more entry. |
-| Command | `provider-status.open` opens the panel from the command palette. The side panel's **+** menu lists it too. |
+| Command | `provider-status.open` opens the panel from the command palette. The side panel's **+** menu lists it too. `provider-status.diagnostics`, or `/provider-status-diagnostics` in the composer, saves a [diagnostics report](#report-a-problem). |
 
 The pill is one line: the product, the watched scope and a mark. It never carries a number, a unit
 or a model id: those need room, a baseline and a unit, and they live in the panel.
@@ -83,6 +83,7 @@ One scale, used by every surface:
 | `outage` | 🔴 red | not usable |
 | `unknown` | `❔️` | the plugin does not know |
 | stale | `❔️` | the data is old |
+| stale, checking | `…` | desktop: the data is old and a new check is running |
 
 The pill shows the mark only; the words are in its accessible name, its menu rows and the panel, so
 colour is reinforcement and never the only signal. `unknown` and stale data never use the green
@@ -110,8 +111,8 @@ staleness rules are documented in [`docs/status-feed.md`](https://github.com/ham
   Psychoscript runtime; the older desktop plugin API this package used before 0.2.0 is gone, so an
   earlier desktop does not load the window part. The Psychoscript contract is experimental and may
   change between releases.
-- OpenCode 2.x for the CLI/TUI part. The same plugin entry loads it; no separate `cli.json` entry is
-  needed.
+- OpenCode 2.x for the CLI/TUI part. On the machine that runs OpenCode Desktop the same
+  plugin entry loads it; on a WSL or remote server use `cli.json`, see [Install](#install).
 - This build was made against `@opencode/plugin` **2.6.1**.
 - The plugin listed in the **global** `opencode.jsonc`: the desktop app reads plugins only from
   `opencode.json(c)`, and the global config is the one every window and every project sees.
@@ -151,13 +152,29 @@ opencode plugin add opencode-status-plugin
 }
 ```
 
-The CLI reads the same global entry; no `cli.json` change is needed.
+The CLI on the same machine reads this entry too; it needs no `cli.json` entry.
 
-**WSL and remote servers.** The status does not depend on where a session runs, so one entry in the
-global config of the machine running OpenCode Desktop covers every window, including sessions on a
-WSL or remote server. A plugin configured only on a WSL or remote server works too: the desktop loads
-its own copy of the desktop part for that server's windows, and that copy polls by itself. With the
-plugin in both configs, each copy polls once a minute; that is harmless, but one entry is enough.
+### WSL and remote servers
+
+The status does not depend on where a session runs. Configure the plugin where it is displayed:
+
+| You want the status in | Add the plugin to |
+| --- | --- |
+| OpenCode Desktop, for local, WSL and remote sessions | `opencode.jsonc` on the machine that runs the desktop |
+| The CLI inside WSL or on a remote machine | `~/.config/opencode/cli.json` there, **not** its `opencode.jsonc` |
+
+```jsonc
+// ~/.config/opencode/cli.json inside WSL or on the remote machine
+{
+  "plugins": [{ "package": "opencode-status-plugin", "options": { "services": ["go"] } }]
+}
+```
+
+Only the terminal reads `cli.json`. An entry in the `opencode.jsonc` of a WSL or remote server is
+offered to the desktop as well: sessions on that server then run that server's copy of the desktop
+part, with its own version, options and status data. The copies do not share anything, so after a
+switch the pill can briefly show an old status as `❔️`, and an update on one side does not reach the
+other.
 
 List the plugin in one place only. A second entry in the project config loads another instance with
 the same id, and the desktop app reports the plugin as failed.
@@ -219,6 +236,7 @@ Options are passed in the plugin entry. OpenCode reloads the plugin when they ch
 | `tuiNotify` | `"off"` | `"off"`, `"degraded"` or `"outage"`: a terminal notification for the watched scope. Separate from `notify`. |
 | `apiUrl` | the official endpoint | Override for testing against a mirror. HTTPS only, or plain HTTP on `localhost`/`127.0.0.1`. |
 | `lights` | `{"operational": "🟢",`<br>`"degraded": "🟡",`<br>`"outage": "🔴",`<br>`"unknown": "❔️",`<br>`"stale": "❔️"}` | The mark the pill shows for each state. Any text or symbol works; `stale` covers old data. |
+| `debug` | `false` | Desktop only: keep a debug recording in memory for the [diagnostics report](#report-a-problem). |
 
 ```jsonc
 {
@@ -255,6 +273,26 @@ The CLI has two footer slots: `home.footer.status` on the start screen, and `pro
 inside a session. If OpenCode restores a session on launch, you are not on the home screen; close
 its tab (`Ctrl+X`, then `W`) to get back to home. Both slots show the same `[Go] 🟢` mark once the
 first poll has answered.
+
+## Report a problem
+
+If the desktop shows an old or unknown status although the feed is fine, a diagnostics report shows
+where the update got lost.
+
+1. Switch on **Settings → Extensions → Provider status → Debug recording**, or set `"debug": true`.
+   The recording has to run *before* the fault appears. It is off by default, and it survives a
+   restart of the app only as a setting: the recorded events live in memory.
+2. When the fault is visible, do **not** press **Check now** and do not reload the plugin; both can
+   clear it. Type `/provider-status-diagnostics` in the composer, or run **Provider status: save
+   diagnostics** from the command palette. The report is on the clipboard and in the
+   plugin's data folder, which opens, as `provider-status-<date>-<time>.txt`. Delete old reports there
+   yourself.
+3. Read the text, then paste it into the issue. Mention whether the window was minimised, the computer
+   slept, or the network changed.
+
+The report holds check times, errors, timer gaps, focus and visibility changes of the window, and the
+plugin's own console lines. Nothing is sent anywhere. Addresses other than the official endpoint and
+file paths are replaced, but read it before you post it. The CLI has no recording.
 
 ## How it works
 

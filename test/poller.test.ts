@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { FetchResult } from "../src/status/fetch"
 import { createPoller } from "../src/status/poller"
+import type { PollEvent } from "../src/status/poller"
 import type { StatusView } from "../src/status/types"
 
 const feed = {
@@ -18,6 +19,7 @@ const feed = {
 function setup() {
   const pending: Array<(result: FetchResult) => void> = []
   const views: StatusView[] = []
+  const events: PollEvent[] = []
   const ticks: Array<() => void> = []
   let cleared = 0
   const clock = { now: 1_000_000 }
@@ -30,11 +32,12 @@ function setup() {
     staleAfterSeconds: 180,
     apiUrl: "https://status.opencode.ai/api/status",
     onView: (view) => views.push(view),
+    onEvent: (event) => events.push(event),
     setInterval: (callback) => ticks.push(callback),
     clearInterval: () => void cleared++,
   })
 
-  return { poller, pending, views, ticks, clock, cleared: () => cleared }
+  return { poller, pending, views, events, ticks, clock, cleared: () => cleared }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -92,6 +95,28 @@ describe("the poller", () => {
 
     void poller.poll()
     expect(pending).toHaveLength(3)
+  })
+
+  test("reports what each attempt did", async () => {
+    const { pending, events, ticks, clock } = setup()
+
+    ticks[0]!()
+    clock.now += 35_000
+    ticks[0]!()
+    pending[1]!({ ok: false, status: 503, error: "HTTP 503" })
+    await settle()
+    pending[0]!({ ok: true, payload: feed })
+    await settle()
+
+    expect(events.map((event) => [event.type, event.poll])).toEqual([
+      ["start", 1],
+      ["join", 1],
+      ["abandon", 1],
+      ["start", 2],
+      ["end", 2],
+      ["late", 1],
+    ])
+    expect(events[4]).toMatchObject({ ok: false, status: 503, error: "HTTP 503" })
   })
 
   test("a fetch that throws is a failed attempt, not a crash", async () => {

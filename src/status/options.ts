@@ -80,6 +80,7 @@ export function resolveOptions(raw: unknown): ResolvedOptions {
     tuiNotify: notify(input.tuiNotify) ?? "off",
     apiUrl: endpoint(input.apiUrl) ?? DEFAULT_API_URL,
     lights: mergeLights(parseLights(input.lights)),
+    debug: input.debug === true,
   }
 }
 
@@ -113,4 +114,8 @@ export function showIncidents(options: ResolvedOptions, prefs: PrefsValue): bool
 
 export function showHistory(options: ResolvedOptions, prefs: PrefsValue): boolean {
   return prefs.showHistory ?? options.showHistory
+}
+
+export function debugEnabled(options: ResolvedOptions, prefs: PrefsValue): boolean {
+  return typeof prefs.debug === "boolean" ? prefs.debug : options.debug
 }

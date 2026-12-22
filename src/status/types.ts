@@ -138,6 +138,8 @@ export interface ResolvedOptions {
   tuiNotify: NotifyLevel
   apiUrl: string
   lights: Lights
+  /** Desktop: record what the plugin does, for a report the user can copy. */
+  debug: boolean
 }
 
 /**
@@ -153,5 +155,6 @@ export interface PrefsValue {
   showHistory?: boolean
   notify?: string
   lights?: Partial<Lights>
+  debug?: boolean
 }
 
