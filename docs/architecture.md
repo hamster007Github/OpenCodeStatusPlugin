@@ -198,8 +198,8 @@ default; the `debug` option sets the start value and the settings page overrides
   CLI narrow that to their scope through the same selector.
 - **The payload is untrusted.** Unknown states, unknown reasons, missing fields and non-numeric
   speeds degrade to `unknown` or to no value. A response that does not look like a status document
-  keeps the previous snapshot and marks the view stale. The `cache` store is parsed by the window
-  too.
+  keeps the previous snapshot and records the error; the view is stale once that snapshot is older than
+  `staleAfterSeconds`. The `cache` store is parsed by the window too.
 - **The window has one timer.** Every 5 seconds it redraws the check age, ends a refresh that was
   never answered, and says so when no view arrived within 30 seconds. It makes no request.
 - **The origin's model list is `breakdown[]`.** `models[]` exists but is empty; both are read so a

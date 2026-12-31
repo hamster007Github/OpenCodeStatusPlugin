@@ -9,7 +9,7 @@ import { noticeFor } from "./notify"
 import { CACHE_STORE, DIAG_STORE, REFRESH_STORE } from "./stores"
 import { renderPanel } from "./panel"
 import { renderSettings } from "./settings"
-import { isStale, scopeStatus } from "../status/select"
+import { isStale, RANK, scopeStatus } from "../status/select"
 import type { LightKey, PrefsValue, StatusView } from "../status/types"
 
 /**
@@ -69,6 +69,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
       pillDraws.clear()
       lastHealth = undefined
     }
+    // The recording may just have started, or the watched scope changed: neither waits for the next poll.
+    if (view) recordHealth(view)
   }
   /** The watched states as last recorded, so that only a change is an event. */
   let lastHealth: string | undefined
@@ -492,7 +494,10 @@ __out.half = plugin.defineWindow((ctx: any) => {
       rows.push(...serviceRows(scoped.services, stale))
       // The models behind a mark the service row does not explain. The reason is in the panel: a model id
       // with it would run out of the menu's frame.
-      const affected = scoped.models.filter((model) => model.state !== "operational")
+      // The worst come first, so the count at the end never hides the model that sets the mark.
+      const affected = scoped.models
+        .filter((model) => model.state !== "operational")
+        .sort((a, b) => RANK[b.state] - RANK[a.state])
       for (const model of affected.slice(0, MENU_MODELS)) {
         rows.push({
           id: `model-${model.service}-${model.id}`,

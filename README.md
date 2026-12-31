@@ -298,7 +298,8 @@ where the update got lost.
 3. Read the text, then paste it into the issue. Mention whether the window was minimised, the computer
    slept, or the network changed.
 
-The report holds check times, errors, timer gaps, focus and visibility changes of the window, and the
+The report holds check times, errors, timer gaps, focus and visibility changes of the window, what the
+pill showed, the states of the watched services and of their models that are not operational, and the
 plugin's own console lines. Nothing is sent anywhere. Addresses other than the official endpoint and
 file paths are replaced, and session tabs are only numbered, but read it before you post it. The CLI has no recording.
 

@@ -24,7 +24,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   interval, the window asks for a new one at once, and a stale pill shows `…` until the answer arrives.
 - One model with an `unknown` state no longer turns the whole pill and the CLI mark to `❔️`. That mark now only
   means that there is no usable, current data; with an unknown model the mark is yellow, and the pill menu
-  names the models that are not operational.
+  names the models that are not operational, the worst first.
 - One failed check no longer turns the mark to `❔️` at once. Recent data keeps its colour until no check has
   succeeded for `staleAfterSeconds`; the pill menu, the panel and `/provider-status` name the failure right away.
 - The pill menu no longer shows stale data with a green check. After a failed check it says so, the panel

@@ -4,8 +4,8 @@ import type { StatusView } from "./types"
 /**
  * The opt-in debug recording: what each desktop half did, in memory, and the text report made from it.
  *
- * It exists for faults that appear once in a while in operation. It records times and outcomes, never
- * the feed's content, and it sends nothing: the user copies the report.
+ * It exists for faults that appear once in a while in operation. It records times and outcomes,
+ * and from the feed only the states of the watched scope. It sends nothing: the user copies the report.
  */
 
 export type DiagData = Record<string, string | number | boolean | null | undefined>

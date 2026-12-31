@@ -822,6 +822,15 @@ describe("the window bundle", () => {
     expect(rows.map((row) => row.label).slice(1, -1)).toEqual(["a", "b", "c", "+2"])
   })
 
+  test("the menu names the worst models first, so the count never hides an outage", async () => {
+    const json = withModels(Date.now(), { a: "unknown", b: "unknown", c: "degraded", d: "unknown", e: "outage" })
+    const { pills } = await mount({ ok: true, status: 200, json, text: "" })
+    const shown = pills[0]!.show({ sessionId: "s", directory: "/" })!
+
+    expect(shown.label).toEndWith("🔴")
+    expect(shown.rows!.map((row) => row.label).slice(1, -1)).toEqual(["e", "c", "a", "+2"])
+  })
+
   test("the recording tells which models are not operational, once per change", async () => {
     const at = Date.now()
     const json = withModels(at, { "glm-5.3-fast": "unknown" })
@@ -877,6 +886,15 @@ describe("the window bundle", () => {
     toggle().change!({ checked: true })
     expect(window.saved()).toEqual({ debug: true })
     expect(report(window)).toContain("recording-on")
+    // The current health is recorded at once, not with the next poll.
+    expect(report(window)).toContain('health state="operational"')
+
+    // A changed scope is a changed health, also without a new poll. The feed here has no PAYG.
+    const watch = (label: string, checked: boolean) =>
+      walk(window.pages[0]!.render({}, {} as never)).find((node) => node.content === label)!.change!({ checked })
+    watch(english["service.payg"]!, true)
+    watch(english["service.go"]!, false)
+    expect(report(window)).toContain('health state="unknown" services="" notOperational="none"')
 
     toggle().change!({ checked: false })
     expect(report(window)).not.toContain("recording-on")
