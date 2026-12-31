@@ -91,6 +91,13 @@ export function renderPanel(view: StatusView | undefined, d: PanelDeps) {
     const good = age(view.fetchedAt)
     notes.push(ui.text(good ? `${t("panel.stale")} ${t("panel.lastGood")}: ${good}.` : t("panel.stale"), { color: TOKEN.warning }))
   }
+  // Text in a column wraps, so a long system message stays inside the panel.
+  if (view.error) {
+    const good = age(view.fetchedAt)
+    notes.push(muted(`${t("panel.failed")}: ${view.error}`))
+    // The stale note above already has this age.
+    if (!stale && good) notes.push(muted(`${t("panel.lastGood")}: ${good}`))
+  }
 
   const withSpeed = showSpeed(d.options, d.prefs)
   const children: unknown[] = [head, ...notes, heading(t("panel.services"))]

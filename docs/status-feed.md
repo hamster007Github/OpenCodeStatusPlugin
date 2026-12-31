@@ -49,5 +49,10 @@ Speeds are medians over the last five minutes: `ttft` in milliseconds, `tps` in 
 - **`history[]` holds 56 buckets** (7 days of 3-hour periods) with a state per service and per model.
 - **The payload is untrusted input.** An unknown state, an unknown reason, a missing field or a
   failed fetch is `unknown`, never `operational`. Non-numeric speeds degrade to no value.
+- **An `unknown` model makes the scope degraded, not unknown.** The feed can mark a model as
+  `unknown` with reason `monitoring` while the service is `operational`, and does not say what that means.
+  The plugin weighs it like a degradation. Missing speeds are not the sign: a model without them can be
+  `operational`. The scope is
+  `unknown` only when the feed has none of the watched services. The model itself is shown as unknown.
 - **A failed fetch keeps the last good snapshot** and marks the view stale at `staleAfterSeconds`.
   The origin's own `stale` flag is rendered as-is, and stale never looks healthy.

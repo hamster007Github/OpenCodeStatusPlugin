@@ -43,6 +43,8 @@ const REFRESH_TIMEOUT_MS = 25000
 const COLD_TIMEOUT_MS = 30000
 /** The pill's mark while old data waits for a poll this window asked for. */
 const CHECKING_MARK = "…"
+/** How many models that are not operational the pill's menu names; the panel lists all of them. */
+const MENU_MODELS = 3
 /** A redraw that comes later than this is a gap in the debug recording. */
 const REDRAW_GAP_MS = 15000
 /** How many of the plugin's own console lines a report carries. */
@@ -62,7 +64,16 @@ __out.half = plugin.defineWindow((ctx: any) => {
 
   /** This window's part of the debug recording. It only observes: a fault it sees is not repaired. */
   const recorder = createRecorder({ gapMs: REDRAW_GAP_MS })
-  const syncDebug = () => void recorder.set(debugEnabled(resolveOptions(ctx.options), (prefs.Get() ?? {}) as PrefsValue))
+  const syncDebug = () => {
+    if (recorder.set(debugEnabled(resolveOptions(ctx.options), (prefs.Get() ?? {}) as PrefsValue))) {
+      pillDraws.clear()
+      lastHealth = undefined
+    }
+  }
+  /** The watched states as last recorded, so that only a change is an event. */
+  let lastHealth: string | undefined
+  /** What the host last drew as the pill, per session. The report numbers the sessions and never names them. */
+  const pillDraws = new Map<string, { tab: number; shown: string; at: number }>()
   /** The store version this window drew from, and the newest one it recorded as missed. */
   let loadedVersion: number | undefined
   let missedVersion: number | undefined
@@ -98,6 +109,21 @@ __out.half = plugin.defineWindow((ctx: any) => {
     }
   }
 
+  /** Records which watched services and models are not operational: it explains the pill's mark. */
+  const recordHealth = (current: StatusView) => {
+    if (!recorder.on() || !current.snapshot) return
+    const scoped = scopeStatus(current.snapshot, effectiveScope(resolveOptions(ctx.options), (prefs.Get() ?? {}) as PrefsValue))
+    const services = scoped.services.map((service) => `${service.service}=${service.state}`).join(", ")
+    const models = scoped.models
+      .filter((model) => model.state !== "operational")
+      .map((model) => `${model.service}/${model.id}=${model.state}/${model.reason}`)
+      .join(", ")
+    const health = `${scoped.state} ${services} ${models}`
+    if (health === lastHealth) return
+    lastHealth = health
+    recorder.record("health", { state: scoped.state, services, notOperational: models || "none" })
+  }
+
   const redrawAll = () => {
     pill?.Refresh()
     panel?.Refresh()
@@ -113,6 +139,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
     if (next) {
       const changed = next.checkedAt !== view?.checkedAt
       view = next
+      recordHealth(next)
       if (changed) {
         refreshingSince = 0
         announce(next)
@@ -229,7 +256,7 @@ __out.half = plugin.defineWindow((ctx: any) => {
       intervalSeconds: options.intervalSeconds,
       staleAfterSeconds: options.staleAfterSeconds,
       apiUrl: options.apiUrl,
-      window: { view, version: loadedVersion, lastTick: recorder.lastTick(), events: recorder.entries() },
+      window: { view, version: loadedVersion, lastTick: recorder.lastTick(), events: recorder.entries(), pills: [...pillDraws.values()] },
       store: { view: parseView(cache.Get()), version: cache.Version?.() },
       app: parseDiagState(appDiag.Get()),
       console: consoleLines(),
@@ -267,7 +294,19 @@ __out.half = plugin.defineWindow((ctx: any) => {
   pill = ctx.AddComposerPill({
     id: "status",
     order: 20,
-    show: () => model(),
+    show: (props?: { sessionId?: string }) => {
+      const shown = model()
+      if (recorder.on()) {
+        const session = props?.sessionId ?? ""
+        const before = pillDraws.get(session)
+        const tab = before?.tab ?? pillDraws.size + 1
+        const text = shown?.title ?? "hidden"
+        // Only a change is an event; the report has the time of the last draw.
+        if (before?.shown !== text) recorder.record("pill-drawn", { tab, shown: text })
+        pillDraws.set(session, { tab, shown: text, at: Date.now() })
+      }
+      return shown
+    },
     // The popover is drawn from UI nodes, not from `rows`: a click then opens the same list the pill
     // reports, in the host's own menu frame.
     renderMenu: () => renderMenu(model()),
@@ -432,7 +471,8 @@ __out.half = plugin.defineWindow((ctx: any) => {
   /**
    * The menu always has rows, so a click always opens something. A missing answer says why, a scope the
    * feed does not know says which services it looked for, and the age of the last check closes the list.
-   * After a failed check the old rows stay, with the error and the age of the last good check.
+   * After a failed check the old rows stay, and the age of the last good check follows. The reason can be
+   * a long system message, so the panel shows it: the menu's frame does not wrap its rows.
    */
   function menuRows(
     current: StatusView,
@@ -443,16 +483,31 @@ __out.half = plugin.defineWindow((ctx: any) => {
     const rows: Array<{ id: string; label: string; detail?: string; icon: string; tone?: string }> = []
 
     if (!scoped) {
-      rows.push({ id: "error", label: current.error ?? t("state.unknown"), icon: "status", tone: "warning" })
+      // Without any check yet, `error` is this window's own notice that it still waits.
+      const label = current.checkedAt === null ? current.error : t("panel.failed")
+      rows.push({ id: "error", label: label ?? t("state.unknown"), icon: "status", tone: "warning" })
     } else if (scoped.services.length === 0) {
       rows.push({ id: "empty", label: `${watched.join(", ")} · ${t("pill.noMatch")}`, icon: "status", tone: "warning" })
     } else {
       rows.push(...serviceRows(scoped.services, stale))
+      // The models behind a mark the service row does not explain. The reason is in the panel: a model id
+      // with it would run out of the menu's frame.
+      const affected = scoped.models.filter((model) => model.state !== "operational")
+      for (const model of affected.slice(0, MENU_MODELS)) {
+        rows.push({
+          id: `model-${model.service}-${model.id}`,
+          label: model.id,
+          detail: stateWord(t, model.state),
+          icon: "status",
+          tone: stale ? "warning" : toneOf(model.state),
+        })
+      }
+      if (affected.length > MENU_MODELS) rows.push({ id: "more-models", label: `+${affected.length - MENU_MODELS}`, icon: "status" })
     }
 
-    // Without a snapshot the first row already is the error.
+    // Without a snapshot the first row already says so.
     if (scoped && current.error !== null) {
-      rows.push({ id: "error", label: t("panel.failed"), detail: current.error, icon: "status", tone: "warning" })
+      rows.push({ id: "error", label: t("panel.failed"), icon: "status", tone: "warning" })
     }
 
     const age = (at: number) => formatAge(Math.max(0, Date.now() - at))

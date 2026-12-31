@@ -121,7 +121,7 @@ describe("the TUI status controller", () => {
     controller.dispose()
   })
 
-  test("a failed poll keeps the last snapshot and reads as stale, never as healthy", async () => {
+  test("a failed poll keeps the last snapshot and its state while the data is recent", async () => {
     const { fetch } = scripted([
       { ok: true, payload: feed("operational") },
       { ok: false, error: "timed out" },
@@ -133,7 +133,8 @@ describe("the TUI status controller", () => {
 
     expect(controller.view()?.snapshot).not.toBeNull()
     expect(controller.view()?.error).toBe("timed out")
-    expect(controller.stale()).toBe(true)
+    // The good answer is seconds old: the failure is named, the state stands.
+    expect(controller.stale()).toBe(false)
     controller.dispose()
   })
 

@@ -22,8 +22,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The desktop no longer sits on an old status after you come back to a window or switch to a session on a
   WSL or remote server that brings its own copy of the plugin. When the last check is older than the poll
   interval, the window asks for a new one at once, and a stale pill shows `…` until the answer arrives.
-- The pill menu no longer shows stale data with a green check. After a failed check it names the error, and
-  "checked" is the age of the last check instead of the last successful one, which has its own row.
+- One model with an `unknown` state no longer turns the whole pill and the CLI mark to `❔️`. That mark now only
+  means that there is no usable, current data; with an unknown model the mark is yellow, and the pill menu
+  names the models that are not operational.
+- One failed check no longer turns the mark to `❔️` at once. Recent data keeps its colour until no check has
+  succeeded for `staleAfterSeconds`; the pill menu, the panel and `/provider-status` name the failure right away.
+- The pill menu no longer shows stale data with a green check. After a failed check it says so, the panel
+  shows the reason, and "checked" is the age of the last check instead of the last successful one, which has its own row.
 
 ## [0.3.0] - 2026-12-21
 

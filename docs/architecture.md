@@ -165,6 +165,7 @@ flowchart LR
   did not answer" and starts a new poll, and the late answer of the old one is ignored. A promise the
   host lost, for example while a remote server reconnected, cannot silence the poller.
 - **Last good snapshot.** A failed attempt keeps the previous snapshot and records the error, so the
+  surfaces name the failure. The snapshot counts until it is older than `staleAfterSeconds`, then the
   selectors call it stale. An error never turns into health.
 
 ## Debug recording
@@ -179,6 +180,10 @@ default; the `debug` option sets the start value and the settings page overrides
   in-memory store `diag-app`. The store is `null` while the recording is off.
 - **Window half:** every view it loaded, gaps of its timer, focus, visibility and refresh requests, and
   `change-missed`: the `cache` store has a newer version than the one the window loaded.
+- **The pill:** `pill-drawn` for every change of what the host drew, and the time of the last draw per
+  session tab. The tabs are numbered, their session ids never reach the report.
+- **The health:** `health` for every change of the watched state, with the services and the models that are
+  not operational. It explains a mark that the service alone does not.
 - **It only observes.** A missed change is recorded, not repaired, and the report triggers no poll.
 - **The report** compares the window's view with the store's view, and adds both buffers and the plugin's
   own console lines. It replaces custom addresses and file paths, and never contains the snapshot. The user's command copies it and

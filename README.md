@@ -13,8 +13,8 @@ detail, and a settings page that decides what is shown.
 
 | Surface | Content |
 | --- | --- |
-| Composer pill | One line: `OpenCode [scope] mark` — `OpenCode [Go] 🟢` operational, `OpenCode [Go] 🟡` degraded, `OpenCode [Go] 🔴` outage, `OpenCode [Go] ❔️` unknown or stale. Its menu lists the watched services with their state and reason, marks stale data, names the error after a failed check, and opens the panel. |
-| Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, and a stale warning. |
+| Composer pill | One line: `OpenCode [scope] mark` — `OpenCode [Go] 🟢` operational, `OpenCode [Go] 🟡` degraded or partly unknown, `OpenCode [Go] 🔴` outage, `OpenCode [Go] ❔️` unknown or stale. Its menu lists the watched services with their state and reason, names models that are not operational, marks stale data, says when the last check failed, and opens the panel. |
+| Side panel | Per-service and per-model state with the reason (`errors`, `upstream`, `latency`, `availability`, `monitoring`), the time since the current state began, median time to first token and tokens per second, ongoing incidents with their latest update, the 7-day history strip, the age of the last check, the reason of a failed check, and a stale warning. |
 | Settings page | Which services and models are watched, whether speed, incidents and history are shown, when the plugin may notify, and the debug recording. |
 | CLI/TUI | Footer mark `[Go] 🟢` — the desktop pill without the `OpenCode` prefix, because terminal width is limited — in both the home footer and the session prompt footer (each can be turned off) and `/provider-status`, which lists the watched services and drills into their models. Incidents are one more entry. |
 | Command | `provider-status.open` opens the panel from the command palette. The side panel's **+** menu lists it too. `provider-status.diagnostics`, or `/provider-status-diagnostics` in the composer, saves a [diagnostics report](#report-a-problem). |
@@ -79,11 +79,19 @@ One scale, used by every surface:
 | State | Pill mark | Reads as |
 | --- | --- | --- |
 | `operational` | 🟢 green | nothing to do |
-| `degraded` | 🟡 yellow | slower or partly failing |
+| `degraded` | 🟡 yellow | slower, partly failing, or the feed calls a watched model `unknown` |
 | `outage` | 🔴 red | not usable |
-| `unknown` | `❔️` | the plugin does not know |
-| stale | `❔️` | the data is old |
+| `unknown` | `❔️` | no usable data: no successful check yet, or the feed lacks the watched services |
+| stale | `❔️` | no good answer for `staleAfterSeconds` (3 minutes by default) |
 | stale, checking | `…` | desktop: the data is old and a new check is running |
+
+`❔️` means that the plugin has no usable, current data. While it has, the pill is green, yellow or red. A
+single failed check does not change that: the menu and the panel name it at once, and the mark follows
+only when no check succeeds within `staleAfterSeconds`. The
+feed can call a single model `unknown` (reason `monitoring`) while the service is operational, and does
+not say why. That weighs as much as a degradation: the pill is yellow and its menu names the model. It
+does not send a notification.
+To ignore such a model, watch only the models you use.
 
 The pill shows the mark only; the words are in its accessible name, its menu rows and the panel, so
 colour is reinforcement and never the only signal. `unknown` and stale data never use the green
@@ -229,7 +237,7 @@ Options are passed in the plugin entry. OpenCode reloads the plugin when they ch
 | `showIncidents` | `true` | Show ongoing incidents and their latest update. |
 | `showHistory` | `true` | Show the 7-day history strip in the panel. |
 | `intervalSeconds` | `60` | Poll interval, clamped to 30–3600 seconds. The origin caches for 15 seconds, so faster buys nothing. |
-| `staleAfterSeconds` | `180` | Age at which a snapshot is stale, clamped to at least the poll interval. |
+| `staleAfterSeconds` | `180` | Age at which a snapshot is stale and the pill shows `❔️`, clamped to at least the poll interval. |
 | `notify` | `"off"` | `"off"`, `"degraded"` or `"outage"`: a system notification when the watched scope reaches that state. |
 | `tuiHomeFooter` | `true` | Show the status mark in the CLI home footer. |
 | `tuiPromptFooter` | `true` | Show it in the session prompt footer as well. |
@@ -292,7 +300,7 @@ where the update got lost.
 
 The report holds check times, errors, timer gaps, focus and visibility changes of the window, and the
 plugin's own console lines. Nothing is sent anywhere. Addresses other than the official endpoint and
-file paths are replaced, but read it before you post it. The CLI has no recording.
+file paths are replaced, and session tabs are only numbered, but read it before you post it. The CLI has no recording.
 
 ## How it works
 
