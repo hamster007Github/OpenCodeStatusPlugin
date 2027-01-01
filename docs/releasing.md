@@ -5,8 +5,9 @@ here runs in CI except the manual **Publish** workflow.
 
 ## 1. Prepare the version
 
-1. Bump `version` in `package.json`. A published version number cannot be reused, so a bad publish is
-   corrected with a patch bump, not by deleting it.
+1. Bump `version` in `package.json` and in `gui/plugin.toml`; a test checks that they match.
+   A published version number cannot be reused, so a bad publish is corrected with a patch bump, not by
+   deleting it.
 2. In `CHANGELOG.md`, rename `## Unreleased` to `## [x.y.z] - YYYY-MM-DD` and open a fresh
    `## Unreleased` block above it.
 3. Commit as `chore(release): x.y.z` and merge to `main`.
