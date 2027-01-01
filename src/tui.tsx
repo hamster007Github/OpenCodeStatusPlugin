@@ -92,7 +92,7 @@ async function openDetail(context: Plugin.Context, controller: TuiStatusControll
     view.checkedAt !== null
       ? `${t("panel.checked")} ${formatAge(Math.max(0, Date.now() - view.checkedAt))}`
       : t("panel.never")
-  const title = `${t("panel.title")} · ${checked}${controller.stale() ? ` · ${t("state.stale")}` : ""}`
+  const title = `${t("panel.title")} · ${checked}${view.error ? ` · ${t("panel.failed")}` : ""}${controller.stale() ? ` · ${t("state.stale")}` : ""}`
 
   const services: Array<{ title: string; description: string; value: string }> = scoped.services.map((service) => ({
     title: `${serviceLabel(t, service.service)} — ${stateWord(t, service.state)}`,

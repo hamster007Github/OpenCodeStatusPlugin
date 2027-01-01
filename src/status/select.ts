@@ -37,6 +37,18 @@ function historyState(bucket: HistoryBucket, scope: Scope): State {
   return worstState(states)
 }
 
+/**
+ * The state of the whole scope: the worst of its services and models.
+ *
+ * `unknown` is reserved for "there is nothing to judge": the feed has none of the watched services. When
+ * it does report on them, a service or model it calls `unknown` is a reason to look, not a missing
+ * answer, so it weighs as much as a degradation. The row itself stays unknown.
+ */
+function scopeState(services: readonly ScopedService[]): State {
+  const worst = worstState(services.flatMap((service) => [service.state, ...service.models.map((model) => model.state)]))
+  return worst === "unknown" && services.length > 0 ? "degraded" : worst
+}
+
 /** Reduce a snapshot to the watched scope. */
 export function scopeStatus(snapshot: StatusSnapshot, scope: Scope): ScopedStatus {
   const watched = new Set(scope.services)
@@ -52,7 +64,7 @@ export function scopeStatus(snapshot: StatusSnapshot, scope: Scope): ScopedStatu
   const models = services.flatMap((service) => service.models.map((model) => ({ ...model, service: service.service })))
 
   return {
-    state: worstState([...services.map((service) => service.state), ...models.map((model) => model.state)]),
+    state: scopeState(services),
     services,
     models,
     incidents: snapshot.incidents.filter((incident) => watched.has(incident.service)),
@@ -67,8 +79,7 @@ export function scopeStatus(snapshot: StatusSnapshot, scope: Scope): ScopedStatu
 export function isStale(view: StatusView, now: number): boolean {
   if (view.snapshot === null || view.fetchedAt === null) return true
   if (view.snapshot.stale) return true
-  // The poller clears `error` on every good fetch, so an error means the last attempt failed. No
-  // timestamp comparison: a failed attempt can start in the same millisecond the good one ended.
-  if (view.error !== null) return true
+  // A failed attempt alone does not make recent data old: the surfaces name the failure, and the state
+  // stands until the last good fetch is out of the window.
   return now - view.fetchedAt > view.staleAfterSeconds * 1000
 }

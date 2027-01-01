@@ -515,6 +515,25 @@ describe("the window bundle", () => {
     expect(rows.map((row) => row.id)).toEqual(["go", "checked"])
   })
 
+  test("one failed check keeps the colour of recent data and names the failure at once", async () => {
+    let now = Date.now()
+    const view = { ...healthy(now - 60_000), checkedAt: now, error: "HTTP 503" }
+    const { pills, panels, ticks } = await mount({ ok: true, status: 200, json: view, text: "" }, {}, () => now)
+    const pill = () => pills[0]!.show({ sessionId: "s", directory: "/" })!
+    const lines = texts(panels[0]!.render({}, { sessionId: "s" }))
+
+    expect(pill().label).toEndWith("🟢")
+    expect(pill().rows!.map((row) => row.id)).toEqual(["go", "error", "checked", "last-good"])
+    expect(lines).toContain(`${english["panel.failed"]}: HTTP 503`)
+    expect(lines).toContain(`${english["panel.lastGood"]}: 1 min`)
+
+    // Three minutes without a good answer: now there is no usable, current data.
+    now += 120_001
+    ticks[0]!()
+    expect(pill().label).toEndWith("❔️")
+    expect(pill().tone).toBe("warning")
+  })
+
   test("the menu never shows stale data as healthy", async () => {
     const props = { sessionId: "s", directory: "/" }
     const fresh = await mount({ ok: true, status: 200, json: healthy(Date.now()), text: "" })
@@ -527,14 +546,17 @@ describe("the window bundle", () => {
     expect(rows[1]!.tone).toBe("warning")
   })
 
-  test("after a failed check the menu names the error, and tells the last check from the last good one", async () => {
+  test("after a failed check the menu says so, tells the last check from the last good one, and leaves the reason to the panel", async () => {
     const now = Date.now()
     const view = { ...healthy(now - 720_000), checkedAt: now - 5000, error: "HTTP 503" }
-    const { pills } = await mount({ ok: true, status: 200, json: view, text: "" }, {}, () => now)
+    const { pills, panels } = await mount({ ok: true, status: 200, json: view, text: "" }, {}, () => now)
     const rows = pills[0]!.show({ sessionId: "s", directory: "/" })!.rows!
 
     expect(rows.map((row) => row.id)).toEqual(["go", "error", "checked", "last-good"])
-    expect(rows[1]).toMatchObject({ label: english["panel.failed"], detail: "HTTP 503" })
+    expect(rows[1]!.label).toBe(english["panel.failed"]!)
+    // A long system message would run out of the menu's frame.
+    expect(JSON.stringify(rows)).not.toContain("HTTP 503")
+    expect(texts(panels[0]!.render({}, { sessionId: "s" }))).toContain(`${english["panel.failed"]}: HTTP 503`)
     expect(rows[2]!.label).toBe("checked 5 s")
     expect(rows[3]!.label).toBe("last good check 12 min")
   })
@@ -565,7 +587,7 @@ describe("the window bundle", () => {
     expect(texts(fresh.pills[0]!.renderMenu!({}, props))).toContain("Go")
 
     const down = await mount({ ok: false, status: 0, text: "", error: "connection refused" })
-    expect(texts(down.pills[0]!.renderMenu!({}, props))).toContain("connection refused")
+    expect(texts(down.pills[0]!.renderMenu!({}, props))).toContain(english["panel.failed"]!)
   })
 
   test("never shows a stale answer as healthy", async () => {
@@ -584,8 +606,8 @@ describe("the window bundle", () => {
     expect(shown?.tone).not.toBe("success")
     expect(shown?.title).toContain("unknown")
 
-    // The pill only says "unknown", so the reason is in its menu.
-    expect(shown?.rows?.map((row) => row.label)[0]).toBe("connection refused")
+    // The pill only says "unknown"; its menu says that the check failed, and the panel says why.
+    expect(shown?.rows?.map((row) => row.label)[0]).toBe(english["panel.failed"]!)
   })
 
   test("reads the app half's view from the shared store, and redraws when it changes", async () => {
@@ -755,6 +777,91 @@ describe("the window bundle", () => {
     expect(window.toasts.at(-1)).toBe(`${english["settings.debug.notSaved"]}|denied`)
   })
 
+  /** Go is operational in the feed, with models in the given states. */
+  function withModels(at: number, states: Record<string, string>) {
+    const breakdown = Object.entries(states).map(([id, status]) => ({ id, status, reason: status === "unknown" ? "monitoring" : "none", speed: {} }))
+    const snapshot = parsePayload({
+      updatedAt: at,
+      since: at,
+      stale: false,
+      status: "operational",
+      components: [{ service: "go", status: "operational", reason: "none", since: 0, models: [], breakdown, speed: {} }],
+      incidents: [],
+      notes: [],
+      history: [],
+    })
+    return { ...healthy(at), snapshot }
+  }
+
+  test("a model the feed calls unknown is yellow, not a question mark, and the menu names it", async () => {
+    const props = { sessionId: "s", directory: "/" }
+    const json = withModels(Date.now(), { "glm-5.3": "operational", "glm-5.3-fast": "unknown" })
+
+    const all = await mount({ ok: true, status: 200, json, text: "" })
+    const shown = all.pills[0]!.show(props)!
+    expect(shown.label).toEndWith("🟡")
+    expect(shown.tone).toBe("warning")
+    expect(shown.rows!.map((row) => row.id)).toEqual(["go", "model-go-glm-5.3-fast", "checked"])
+    expect(shown.rows![1]).toMatchObject({ label: "glm-5.3-fast", detail: "unknown" })
+    expect(shown.rows![1]!.tone).not.toBe("success")
+
+    // A user who does not watch this model does not hear about it.
+    const picked = await mount({ ok: true, status: 200, json, text: "" }, { allModels: false, models: ["glm-5.3"] })
+    expect(picked.pills[0]!.show(props)!.tone).toBe("success")
+
+    // It is not an incident either: the service itself is fine.
+    const alerting = await mount({ ok: true, status: 200, json, text: "" }, { notify: "degraded" })
+    expect(alerting.notices).toEqual([])
+  })
+
+  test("the menu names three affected models and counts the rest", async () => {
+    const json = withModels(Date.now(), { a: "unknown", b: "unknown", c: "unknown", d: "unknown", e: "unknown" })
+    const { pills } = await mount({ ok: true, status: 200, json, text: "" })
+    const rows = pills[0]!.show({ sessionId: "s", directory: "/" })!.rows!
+
+    expect(rows.map((row) => row.label).slice(1, -1)).toEqual(["a", "b", "c", "+2"])
+  })
+
+  test("the menu names the worst models first, so the count never hides an outage", async () => {
+    const json = withModels(Date.now(), { a: "unknown", b: "unknown", c: "degraded", d: "unknown", e: "outage" })
+    const { pills } = await mount({ ok: true, status: 200, json, text: "" })
+    const shown = pills[0]!.show({ sessionId: "s", directory: "/" })!
+
+    expect(shown.label).toEndWith("🔴")
+    expect(shown.rows!.map((row) => row.label).slice(1, -1)).toEqual(["e", "c", "a", "+2"])
+  })
+
+  test("the recording tells which models are not operational, once per change", async () => {
+    const at = Date.now()
+    const json = withModels(at, { "glm-5.3-fast": "unknown" })
+    const window = await mount({ ok: true, status: 200, json, text: "" }, {}, undefined, { debug: true })
+    window.publish({ ok: true, status: 200, json: { ...json, checkedAt: at + 1 }, text: "" })
+    expect(report(window).match(/ health /g)).toHaveLength(1)
+    expect(report(window)).toContain('health state="degraded" services="go=operational" notOperational="go/glm-5.3-fast=unknown/monitoring"')
+
+    window.publish({ ok: true, status: 200, json: withModels(at + 2, { "glm-5.3-fast": "operational" }), text: "" })
+    expect(report(window)).toContain('notOperational="none"')
+  })
+
+  test("the recording tells what the host drew as the pill, without naming the session", async () => {
+    let now = Date.now()
+    const window = await mount({ ok: true, status: 200, json: healthy(now), text: "" }, {}, () => now, { debug: true })
+    const draw = (sessionId: string) => window.pills[0]!.show({ sessionId, directory: "/secret" })
+
+    draw("ses_one")
+    draw("ses_one")
+    now += 200_000
+    draw("ses_two")
+    const text = report(window)
+
+    // Tab 1 was not drawn again after its data went stale: that is the fault this looks for.
+    expect(text).toContain(`tab 1: "OpenCode · Go · operational", ${new Date(now - 200_000).toISOString()} (200 s ago)`)
+    expect(text).toContain('tab 2: "OpenCode · Go · operational · stale"')
+    expect(text.match(/pill-drawn/g)).toHaveLength(2)
+    expect(text).not.toContain("ses_")
+    expect(text).not.toContain("secret")
+  })
+
   test("a recording shows a change the window never heard about, and does not repair it", async () => {
     const at = Date.now()
     const window = await mount({ ok: true, status: 200, json: healthy(at), text: "" }, {}, undefined, { debug: true })
@@ -779,6 +886,15 @@ describe("the window bundle", () => {
     toggle().change!({ checked: true })
     expect(window.saved()).toEqual({ debug: true })
     expect(report(window)).toContain("recording-on")
+    // The current health is recorded at once, not with the next poll.
+    expect(report(window)).toContain('health state="operational"')
+
+    // A changed scope is a changed health, also without a new poll. The feed here has no PAYG.
+    const watch = (label: string, checked: boolean) =>
+      walk(window.pages[0]!.render({}, {} as never)).find((node) => node.content === label)!.change!({ checked })
+    watch(english["service.payg"]!, true)
+    watch(english["service.go"]!, false)
+    expect(report(window)).toContain('health state="unknown" services="" notOperational="none"')
 
     toggle().change!({ checked: false })
     expect(report(window)).not.toContain("recording-on")

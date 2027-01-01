@@ -121,12 +121,14 @@ These describe what the plugin is; a change that breaks one is not a feature.
   asks the app half for a poll only on a user action, or when it loads, gains focus or becomes visible
   with a last check older than the poll interval.
 - **Never claim health the data does not support.** Unknown, stale and failed lookups are shown as
-  unknown or stale, never as operational.
+  unknown or stale, never as operational. The question mark means that there is no usable,
+  current data. While there is, the scope is green, yellow or red: a watched service or model that the feed
+  calls `unknown` makes it yellow, never green, and is named in the menu and panel.
 - **The pill stays compact.** One line, readable without a tooltip. Detail belongs in the panel.
 - **The debug recording only observes.** It is off by default (`debug` option, overridden by the settings
   page without a reload), lives in memory, polls and repairs nothing, and sends nothing. The
-  report is written to the plugin's data folder only when the user asks for it, and holds no feed content,
-  custom address or file path.
+  report is written to the plugin's data folder only when the user asks for it, and holds no custom
+  address, file path or session id. From the feed it holds only the states of the watched scope.
 - **The watched scope is configuration, not code.** Services, models and display switches come from
   the plugin options and the settings store. Read `ctx.options` and the settings store where they
   are used; a changed option reloads the plugin.

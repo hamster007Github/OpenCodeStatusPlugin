@@ -121,22 +121,51 @@ describe("isStale", () => {
     expect(isStale(view({ snapshot: { ...snapshot, stale: true } }), 1_700_000_000_000)).toBe(true)
   })
 
-  test("a failed check after a good one is stale, not healthy", () => {
-    expect(
-      isStale(
-        view({ checkedAt: 1_700_000_000_000 + 5_000, error: "HTTP 503" }),
-        1_700_000_000_000 + 6_000,
-      ),
-    ).toBe(true)
-  })
+  test("a failed check keeps recent data until the last good fetch is out of the window", () => {
+    const failed = (after: number) => view({ checkedAt: 1_700_000_000_000 + after, error: "HTTP 503" })
 
-  test("a failed check that started in the same millisecond the good fetch ended is stale", () => {
-    expect(
-      isStale(view({ fetchedAt: 1_700_000_000_000, checkedAt: 1_700_000_000_000, error: "timed out" }), 1_700_000_000_000),
-    ).toBe(true)
+    expect(isStale(failed(60_000), 1_700_000_000_000 + 61_000)).toBe(false)
+    expect(isStale(failed(180_000), 1_700_000_000_000 + 180_000)).toBe(false)
+    // The failed check itself is recent, but it brought no data.
+    expect(isStale(failed(180_000), 1_700_000_000_000 + 180_001)).toBe(true)
   })
 
   test("no snapshot is stale", () => {
     expect(isStale(view({ snapshot: null, fetchedAt: null }), 1)).toBe(true)
+  })
+})
+
+describe("a model the feed calls unknown", () => {
+  const feed = (service: "operational" | "unknown", ...models: Array<"operational" | "outage" | "unknown">): StatusSnapshot => ({
+    ...snapshot,
+    services: [
+      {
+        ...snapshot.services[0]!,
+        state: service,
+        models: models.map((state, index) => ({ id: `m${index}`, state, reason: "none" as const, speed: null })),
+      },
+    ],
+  })
+  const all = { services: ["go"], models: "all" as const }
+
+  test("makes the scope degraded, not unknown, and stays unknown itself", () => {
+    const scoped = scopeStatus(feed("operational", "operational", "unknown"), all)
+    expect(scoped.state).toBe("degraded")
+    expect(scoped.services[0]?.state).toBe("operational")
+    expect(scoped.models[1]?.state).toBe("unknown")
+  })
+
+  test("an unknown service in a feed that answered is degraded too, and an outage still wins", () => {
+    expect(scopeStatus(feed("unknown", "operational"), all).state).toBe("degraded")
+    expect(scopeStatus(feed("operational", "unknown", "outage"), all).state).toBe("outage")
+  })
+
+  test("a feed without the watched service leaves nothing to judge", () => {
+    expect(scopeStatus(feed("operational", "operational"), { services: ["payg"], models: "all" }).state).toBe("unknown")
+  })
+
+  test("counts only when it is watched", () => {
+    expect(scopeStatus(feed("operational", "operational", "unknown"), { services: ["go"], models: ["m1"] }).state).toBe("degraded")
+    expect(scopeStatus(feed("operational", "operational", "unknown"), { services: ["go"], models: ["m0"] }).state).toBe("operational")
   })
 })
