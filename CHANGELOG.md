@@ -5,6 +5,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [0.3.1] - 2027-01-01
+
 ### Added
 
 - Debug recording for the desktop, off by default: the `debug` option, or a switch on the settings page
